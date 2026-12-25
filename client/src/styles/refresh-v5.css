@@ -857,7 +857,7 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 
 /* Flags and call results */
 #root .wa-app .wa-message-flag { -webkit-text-fill-color: currentColor !important; }
-#root .wa-app .wa-bubble.mine :is(.wa-message-flag, .wa-message-flag svg) { color: var(--r-outgoing-text) !important; }
+#root .wa-app .wa-bubble.mine :is(.wa-message-flag, .wa-message-flag *) { color: var(--r-outgoing-text) !important; }
 #root .wa-app .wa-call-log-status { color: var(--r-muted) !important; -webkit-text-fill-color: currentColor !important; font-weight: 500 !important; }
 #root .wa-app .wa-call-log-status:is(.missed, .rejected) { color: var(--r-danger) !important; }
 
