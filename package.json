@@ -9,8 +9,8 @@
     "client:build": "cd client && npm run build",
     "server": "node server.js",
     "electron:dev": "concurrently \"node server.js\" \"cd client && npm run dev\" \"wait-on http://localhost:3001/api http://localhost:5173 && cross-env ELECTRON_START_URL=http://localhost:5173 electron .\"",
-    "electron:pack": "npm run client:build && electron-builder --dir",
-    "electron:dist": "npm run client:build && electron-builder",
+    "electron:pack": "electron-builder --dir",
+    "electron:dist": "electron-builder",
     "lint": "eslint server.js scripts client/src --max-warnings=500",
     "validate": "node scripts/validate-project.js"
   },
@@ -48,11 +48,8 @@
     },
     "files": [
       "electron/**/*",
-      "server.js",
       "package.json",
-      "client/dist/**/*",
-      "uploads/**/*",
-      "node_modules/**/*"
+      "!node_modules/**/*"
     ],
     "extraMetadata": {
       "main": "electron/main.js"
