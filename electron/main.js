@@ -1,59 +1,67 @@
-const { app, BrowserWindow, shell, dialog } = require("electron");
+const { app, BrowserWindow, session, shell } = require("electron");
 const path = require("path");
-const http = require("http");
 
-const isDev = !app.isPackaged;
-const SERVER_PORT = process.env.PORT || 3001;
+// The installed app shows the hosted Int-Messager, so it needs no server,
+// database or secret settings on the user's computer.
+const HOSTED_APP_URL = "https://int-messager.onrender.com/";
 const DEV_CLIENT_URL = process.env.ELECTRON_START_URL || "http://localhost:5173";
-const PROD_APP_URL = `http://127.0.0.1:${SERVER_PORT}`;
 
-let mainWindow;
+const APP_URL = app.isPackaged ? HOSTED_APP_URL : DEV_CLIENT_URL;
+const APP_ORIGIN = new URL(APP_URL).origin;
+const STATUS_PAGE = path.join(__dirname, "status.html");
 
-function waitForServer(url, timeoutMs = 20000) {
-  const startedAt = Date.now();
+const ALLOWED_PERMISSIONS = new Set([
+  "media",
+  "notifications",
+  "fullscreen",
+  "clipboard-sanitized-write",
+]);
+const EXTERNAL_PROTOCOLS = new Set(["https:", "http:", "mailto:", "tel:"]);
+const LOAD_ABORTED = -3; // Chromium reports this when a newer navigation replaces an older one.
 
-  return new Promise((resolve, reject) => {
-    function check() {
-      const req = http.get(url, (res) => {
-        res.resume();
-        resolve();
-      });
+let mainWindow = null;
 
-      req.on("error", () => {
-        if (Date.now() - startedAt > timeoutMs) {
-          reject(new Error(`Server did not start within ${timeoutMs}ms`));
-          return;
-        }
-
-        setTimeout(check, 500);
-      });
-
-      req.setTimeout(1000, () => {
-        req.destroy();
-      });
-    }
-
-    check();
-  });
-}
-
-async function startLocalServer() {
-  if (isDev) return;
-
+function parseUrl(url) {
   try {
-    // In the packaged app, server.js is copied into app.asar/app resources.
-    require(path.join(__dirname, "..", "server.js"));
-    await waitForServer(`${PROD_APP_URL}/api`);
-  } catch (error) {
-    dialog.showErrorBox(
-      "Server failed to start",
-      error?.message || "The local app server could not be started."
-    );
+    return new URL(url);
+  } catch {
+    return null;
   }
 }
 
+function isAppUrl(url) {
+  return parseUrl(url)?.origin === APP_ORIGIN;
+}
+
+function openInBrowser(url) {
+  if (!EXTERNAL_PROTOCOLS.has(parseUrl(url)?.protocol)) return;
+  shell.openExternal(url).catch((error) => console.error("Could not open link:", error));
+}
+
+function restrictPermissions() {
+  const isAllowed = (permission, url) => ALLOWED_PERMISSIONS.has(permission) && isAppUrl(url);
+
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(isAllowed(permission, details.requestingUrl));
+  });
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
+    isAllowed(permission, requestingOrigin)
+  );
+}
+
+function showStatus(window, state) {
+  return window.loadFile(STATUS_PAGE, { query: { state, url: APP_URL } });
+}
+
+async function openApp(window) {
+  // This page stays visible until the hosted app answers, which can take
+  // a minute if the server was asleep.
+  await showStatus(window, "connecting");
+  await window.loadURL(APP_URL);
+}
+
 function createWindow() {
-  mainWindow = new BrowserWindow({
+  const window = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 960,
@@ -65,32 +73,69 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
+  mainWindow = window;
+  window.on("closed", () => {
+    mainWindow = null;
+  });
 
-  const url = isDev ? DEV_CLIENT_URL : PROD_APP_URL;
-  mainWindow.loadURL(url);
+  const { webContents } = window;
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+  webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
     return { action: "deny" };
   });
 
-  if (isDev) {
-    mainWindow.webContents.openDevTools({ mode: "detach" });
-  }
+  // Only the app itself may load in this window. Other links open in the browser.
+  const keepInsideApp = (event) => {
+    if (!event.isMainFrame || isAppUrl(event.url)) return;
+    event.preventDefault();
+    openInBrowser(event.url);
+  };
+  webContents.on("will-navigate", keepInsideApp);
+  webContents.on("will-redirect", keepInsideApp);
+
+  webContents.on("did-fail-load", (_event, errorCode, description, url, isMainFrame) => {
+    if (!isMainFrame || errorCode === LOAD_ABORTED || !isAppUrl(url)) return;
+    console.error(`Could not load ${url}: ${description}`);
+    showStatus(window, "offline").catch(() => {});
+  });
+  webContents.on("did-navigate", (_event, url, httpStatus) => {
+    if (!isAppUrl(url) || httpStatus < 500) return;
+    console.error(`${url} answered with status ${httpStatus}`);
+    showStatus(window, "offline").catch(() => {});
+  });
+
+  // Load failures are handled by the events above.
+  openApp(window).catch(() => {});
+
+  if (!app.isPackaged) webContents.openDevTools({ mode: "detach" });
 }
 
-app.whenReady().then(async () => {
-  await startLocalServer();
-  createWindow();
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  // Windows needs this to show notifications under the app's own name.
+  app.setAppUserModelId("com.intmessager.desktop");
 
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
   });
-});
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+  app.whenReady().then(() => {
+    restrictPermissions();
+    createWindow();
+
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}

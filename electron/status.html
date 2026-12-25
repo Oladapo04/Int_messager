@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Int Messager</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+        background: #0f172a;
+        color: #f8fafc;
+        font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+      }
+      h1 { margin: 0; font-size: 24px; }
+      p { margin: 0; max-width: 420px; color: #cbd5e1; }
+      button {
+        margin-top: 12px;
+        padding: 10px 24px;
+        border: 0;
+        border-radius: 10px;
+        background: #2563eb;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title" role="status"></h1>
+    <p id="detail"></p>
+    <button id="retry" type="button" hidden>Try again</button>
+    <script>
+      const RETRY_MS = 15000;
+      const params = new URLSearchParams(location.search);
+      const title = document.getElementById("title");
+      const detail = document.getElementById("detail");
+      const retry = document.getElementById("retry");
+
+      function showConnecting() {
+        title.textContent = "Connecting to Int-Messager…";
+        detail.textContent = "This can take up to a minute if the server has been idle.";
+        retry.hidden = true;
+      }
+
+      function connect() {
+        showConnecting();
+        location.href = params.get("url");
+      }
+
+      if (params.get("state") === "offline") {
+        title.textContent = "Can't reach Int-Messager";
+        detail.textContent = "Check your internet connection. The app keeps trying by itself.";
+        retry.hidden = false;
+        retry.addEventListener("click", connect);
+        setTimeout(connect, RETRY_MS);
+      } else {
+        showConnecting();
+      }
+    </script>
+  </body>
+</html>
