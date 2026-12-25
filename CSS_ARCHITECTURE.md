@@ -28,6 +28,9 @@ Keep global CSS in this order:
    - `mobile-conversation-premium-v4122.css`
    - `light-mode-premium-v4123.css`
 
+4. **Refresh layer (always last)**
+   - `refresh-v5.css`: the current look. Add new visual rules here, using the `--r-*` variables.
+
 4. **Premium responsive product layer**
    - `premium-experience-v4110.css`
    - `mobile-chats-premium-v4111.css`

@@ -4,7 +4,7 @@
 
 **Layout owns geometry. Theme owns colour.**
 
-`client/src/styles/theme-authority-v4115.css` is the final global stylesheet and must stay last.
+`client/src/styles/theme-authority-v4115.css` is followed only by `client/src/styles/refresh-v5.css`, which must stay last. `refresh-v5.css` reads its colours from the `--r-*` variables that `App.jsx` sets from the active theme.
 
 ## Semantic tokens
 
