@@ -1,3 +1,8 @@
+# Changelog — fixes after the refresh
+
+- Profile photos of any shape stay round everywhere.
+- Files, PDFs, photos, sound files and voice notes share one style, are readable in your own bubbles, and no longer spill out of the bubble on phones.
+
 # Changelog — interface refresh
 
 - New blue default look for every screen, in light and dark. The other six themes still work and share the same layout.
