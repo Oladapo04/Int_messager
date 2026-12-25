@@ -86,7 +86,11 @@ const MONGODB_URI =
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || "";
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:admin@example.com";
-const JWT_SECRET = process.env.JWT_SECRET || "change-this-in-production";
+// Never fall back to a value that is written in the source: anyone who knows it can forge a sign-in.
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(48).toString("hex");
+if (!process.env.JWT_SECRET) {
+  console.warn("JWT_SECRET is not set. Using a temporary secret, so everyone is signed out when the server restarts.");
+}
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "30d";
 const APP_BASE_URL = String(process.env.APP_BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 const PASSWORD_RESET_EXPIRES_MINUTES = Math.max(5, Number(process.env.PASSWORD_RESET_EXPIRES_MINUTES || 20));
@@ -154,6 +158,97 @@ function forgetSocketProfile(socket) {
 
   profileSockets[profileId].delete(socket.id);
   if (!profileSockets[profileId].size) delete profileSockets[profileId];
+}
+
+/* =========================
+   SOCKET IDENTITY
+   A live connection belongs to the account in its verified sign-in token.
+   IDs sent inside events are never used to decide who is acting.
+========================= */
+
+function socketAuthError(message = "Sign in required") {
+  const error = new Error(message);
+  error.data = { code: "AUTH_REQUIRED" };
+  return error;
+}
+
+async function authenticateSocket(socket) {
+  const token = socket.handshake.auth?.token;
+  const payload = typeof token === "string" ? verifyAuthToken(token) : null;
+  if (!payload?.profileId) throw socketAuthError();
+
+  if (payload.sessionId) {
+    const authSession = await AuthSession.findOne({
+      sessionId: String(payload.sessionId),
+      profileId: payload.profileId,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    if (!authSession) throw socketAuthError("This device session has expired");
+  }
+
+  const profile = await Profile.findById(payload.profileId).select("accountStatus").lean();
+  if (!profile) throw socketAuthError("Account no longer exists");
+  if ((profile.accountStatus || "active") === "suspended") {
+    throw socketAuthError("This account has been suspended");
+  }
+
+  return {
+    profileId: String(profile._id),
+    sessionId: payload.sessionId ? String(payload.sessionId) : "",
+    expiresAtMs: payload.exp ? payload.exp * 1000 : 0,
+  };
+}
+
+// Closes the connection when its token runs out. Long waits are split because
+// setTimeout cannot hold more than about 24 days.
+function disconnectWhenTokenExpires(socket) {
+  const { expiresAtMs } = socket.data;
+  if (!expiresAtMs) return;
+  const remaining = expiresAtMs - Date.now();
+  if (remaining <= 0) {
+    socket.disconnect(true);
+    return;
+  }
+  socket.data.expiryTimer = setTimeout(
+    () => disconnectWhenTokenExpires(socket),
+    Math.min(remaining, 24 * 60 * 60 * 1000)
+  );
+  socket.data.expiryTimer.unref?.();
+}
+
+function disconnectProfileSockets(profileId, shouldDisconnect = () => true) {
+  [...(profileSockets[String(profileId)] || [])].forEach((socketId) => {
+    const target = io.sockets.sockets.get(socketId);
+    if (target && shouldDisconnect(target.data.sessionId)) target.disconnect(true);
+  });
+}
+
+async function getSocketProfile(socket) {
+  const profile = await Profile.findById(socket.data.profileId);
+  if (!profile || (profile.accountStatus || "active") === "suspended") return null;
+  return profile;
+}
+
+// Returns the signed-in profile and the room, or null when this connection may not use the room.
+// The string check matters: an object such as { $ne: null } would act as a database query.
+async function authorizeSocketRoom(socket, roomSlug) {
+  if (typeof roomSlug !== "string" || !roomSlug) return null;
+
+  const profile = await getSocketProfile(socket);
+  if (!profile) return null;
+
+  let room = await Room.findOne({ slug: roomSlug });
+  if (!room && roomSlug === "general") room = await ensurePublicRoom("general");
+  if (!room || !profileCanAccessRoom(profile, room)) return null;
+
+  return { profile, room };
+}
+
+function socketsShareCall(socketIdA, socketIdB) {
+  return Object.values(callRooms).some(
+    (room) => room.participants[socketIdA] && room.participants[socketIdB]
+  );
 }
 
 async function notifyIncomingCall(socket, roomSlug, profileId, name, ioInstance, callType = "audio") {
@@ -1609,6 +1704,8 @@ app.post("/api/auth/register", async (req, res) => {
     if (duplicate) return res.status(409).json({ success: false, error: "An account already exists with these details" });
 
     let profile = legacyInstallId ? await Profile.findOne({ installId: legacyInstallId }) : null;
+    // An account that already has a password belongs to someone. Never hand it to a new sign-up.
+    if (profile?.passwordHash) profile = null;
     if (!profile) profile = new Profile({ installId: `account-${crypto.randomUUID()}` });
 
     profile.email = email || undefined;
@@ -1686,6 +1783,7 @@ app.post("/api/auth/reset-password", async (req, res) => {
     profile.passwordChangedAt = new Date();
     await profile.save();
     await AuthSession.updateMany({ profileId: profile._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    disconnectProfileSockets(profile._id);
 
     return res.json({ success: true, message: "Password reset successful. Sign in again on your devices." });
   } catch (error) {
@@ -1753,6 +1851,7 @@ app.delete("/api/auth/sessions/:sessionId", async (req, res) => {
   if (!payload?.profileId) return res.status(401).json({ success: false, error: "Sign in required" });
   if (req.params.sessionId === payload.sessionId) return res.status(400).json({ success: false, error: "Use Sign out to remove this device" });
   await AuthSession.updateOne({ sessionId: req.params.sessionId, profileId: payload.profileId }, { $set: { revokedAt: new Date() } });
+  disconnectProfileSockets(payload.profileId, (sessionId) => sessionId === req.params.sessionId);
   return res.json({ success: true });
 });
 
@@ -1760,6 +1859,7 @@ app.post("/api/auth/sessions/revoke-others", async (req, res) => {
   const payload = verifyAuthToken(getBearerToken(req));
   if (!payload?.profileId) return res.status(401).json({ success: false, error: "Sign in required" });
   await AuthSession.updateMany({ profileId: payload.profileId, sessionId: { $ne: payload.sessionId }, revokedAt: null }, { $set: { revokedAt: new Date() } });
+  disconnectProfileSockets(payload.profileId, (sessionId) => sessionId !== payload.sessionId);
   return res.json({ success: true });
 });
 
@@ -4364,23 +4464,27 @@ app.get("/api/calls", async (req, res) => {
    SOCKET EVENTS
 ========================= */
 
+io.use(async (socket, next) => {
+  try {
+    Object.assign(socket.data, await authenticateSocket(socket));
+    next();
+  } catch (error) {
+    if (error.data?.code !== "AUTH_REQUIRED") console.error("socket sign-in check error:", error);
+    next(error.data?.code === "AUTH_REQUIRED" ? error : new Error("Could not check sign-in"));
+  }
+});
+
 io.on("connection", (socket) => {
+  rememberSocketProfile(socket, socket.data.profileId);
+  disconnectWhenTokenExpires(socket);
   io.emit("online_count", io.engine.clientsCount);
 
-  socket.on("profile:register", async ({ installId, profileId } = {}) => {
+  // The client asks for fresh counts and presence here. Any ID it sends is ignored.
+  socket.on("profile:register", async () => {
     try {
-      let resolvedProfileId = profileId || null;
-
-      if (!resolvedProfileId && installId) {
-        const profile = await getProfileByInstallId(String(installId).trim());
-        resolvedProfileId = profile?._id || null;
-      }
-
-      if (!resolvedProfileId) return;
-
-      rememberSocketProfile(socket, resolvedProfileId);
-      await emitUnreadCountsForProfile(resolvedProfileId, io);
-      await emitPresenceUpdate(resolvedProfileId, io);
+      const { profileId } = socket.data;
+      await emitUnreadCountsForProfile(profileId, io);
+      await emitPresenceUpdate(profileId, io);
     } catch (error) {
       console.error("profile:register error:", error);
     }
@@ -4388,12 +4492,14 @@ io.on("connection", (socket) => {
 
   /* ========= SAFE GROUP VOICE CALL SIGNALING ========= */
 
-socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" } = {}) => {
+socket.on("call:start", async (payload) => {
   try {
-    if (!roomSlug) return;
-    rememberSocketProfile(socket, profileId);
+    const { roomSlug, callType = "audio" } = payload || {};
+    const access = await authorizeSocketRoom(socket, roomSlug);
+    if (!access) return;
+    const { profile, room: persistedRoom } = access;
+    const profileId = String(profile._id);
 
-    const persistedRoom = await Room.findOne({ slug: roomSlug });
     if (persistedRoom?.isDirect && !persistedRoom.isSaved) {
       const directBlock = await directRoomBlockState(persistedRoom, profileId);
       if (directBlock.blocked) {
@@ -4404,7 +4510,7 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
 
     const room = ensureCallRoom(roomSlug);
     room.callType = callType === "video" ? "video" : "audio";
-    const callName = await resolveProfileDisplayName(profileId, name || "User");
+    const callName = profile.displayName || "User";
     if (!room.callLogId) await startCallLog(roomSlug, profileId, callName, callType);
 
     room.answered = false;
@@ -4449,12 +4555,14 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
   }
 });
 
-  socket.on("call:join", async ({ roomSlug, profileId, name } = {}) => {
+  socket.on("call:join", async (payload) => {
     try {
-      if (!roomSlug) return;
-      rememberSocketProfile(socket, profileId);
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access) return;
+      const { profile, room: persistedRoom } = access;
+      const profileId = String(profile._id);
 
-      const persistedRoom = await Room.findOne({ slug: roomSlug });
       if (persistedRoom?.isDirect && !persistedRoom.isSaved) {
         const directBlock = await directRoomBlockState(persistedRoom, profileId);
         if (directBlock.blocked) {
@@ -4472,7 +4580,7 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
         room.timeoutId = null;
       }
 
-      const callName = await resolveProfileDisplayName(profileId, name || "User");
+      const callName = profile.displayName || "User";
       const answeredAt = await markCallAnswered(roomSlug, profileId);
 
       room.participants[socket.id] = {
@@ -4508,19 +4616,23 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("call:leave", async ({ roomSlug } = {}) => {
+  socket.on("call:leave", async (payload) => {
     try {
-      if (!roomSlug) return;
+      const { roomSlug } = payload || {};
+      if (typeof roomSlug !== "string" || !roomSlug) return;
       await removeCallParticipant(socket, roomSlug, io);
     } catch (error) {
       console.error("call:leave error:", error);
     }
   });
 
-  socket.on("call:media-state", async ({ roomSlug, profileId, name, videoEnabled } = {}) => {
+  socket.on("call:media-state", async (payload) => {
     try {
-      if (!roomSlug) return;
-      const callName = await resolveProfileDisplayName(profileId, name || "User");
+      const { roomSlug, videoEnabled } = payload || {};
+      // Only someone who is in the call can report their camera state to it.
+      if (typeof roomSlug !== "string" || !callRooms[roomSlug]?.participants?.[socket.id]) return;
+      const { profileId } = socket.data;
+      const callName = await resolveProfileDisplayName(profileId);
       socket.to(`call_${roomSlug}`).emit("call:media-state", {
         roomSlug,
         socketId: socket.id,
@@ -4533,12 +4645,18 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("call:reject", async ({ roomSlug, fromSocketId, profileId, name } = {}) => {
+  socket.on("call:reject", async (payload) => {
     try {
-      if (!roomSlug) return;
-      const callName = await resolveProfileDisplayName(profileId, name || "User");
-
-      const dbRoom = await Room.findOne({ slug: roomSlug }).lean();
+      const { roomSlug, fromSocketId: requestedSocketId } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access) return;
+      const profileId = String(access.profile._id);
+      const callName = access.profile.displayName || "User";
+      // Only answer a caller who is really in this room's call.
+      const fromSocketId =
+        typeof requestedSocketId === "string" && callRooms[roomSlug]?.participants?.[requestedSocketId]
+          ? requestedSocketId
+          : null;
 
       if (roomSlug !== "general") {
         io.to(`call_${roomSlug}`).emit("call:rejected", {
@@ -4574,9 +4692,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("call:signal", ({ to, data } = {}) => {
+  socket.on("call:signal", (payload) => {
     try {
-      if (!to || !data) return;
+      const { to, data } = payload || {};
+      if (typeof to !== "string" || !data) return;
+      // Media setup may only pass between two connections in the same call.
+      if (!socketsShareCall(socket.id, to)) return;
 
       io.to(to).emit("call:signal", {
         from: socket.id,
@@ -4589,20 +4710,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
 
   /* ========= EXISTING CHAT EVENTS ========= */
 
-  socket.on("join_room", async ({ roomSlug, installId }) => {
+  socket.on("join_room", async (payload) => {
     try {
-      if (!roomSlug || !installId) return;
-
-      const profile = await getProfileByInstallId(installId);
-      if (!profile) return;
-      rememberSocketProfile(socket, profile._id);
-
-      let room = await Room.findOne({ slug: roomSlug });
-      if (!room && roomSlug === "general") {
-        room = await ensurePublicRoom("general");
-      }
-
-      if (!room || !profileCanAccessRoom(profile, room)) return;
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access) return;
+      const { profile } = access;
 
       socket.join(roomSlug);
       socket.emit("call:state", getCallState(roomSlug));
@@ -4633,16 +4746,17 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("leave_room", ({ roomSlug }) => {
-    if (!roomSlug) return;
+  socket.on("leave_room", (payload) => {
+    const { roomSlug } = payload || {};
+    if (typeof roomSlug !== "string" || !roomSlug) return;
     socket.leave(roomSlug);
   });
 
-  socket.on("send_message", async (data) => {
+  socket.on("send_message", async (payload) => {
     try {
+      const data = payload || {};
       const roomSlug = data.roomSlug || "general";
-      const installId = (data.installId || "").trim();
-      const content = (data.content || "").trim();
+      const content = String(data.content || "").trim();
       const isEncrypted = false;
       const replyToMessageId = data.replyToMessageId || null;
       const forwardedFrom = data.forwardedFrom && typeof data.forwardedFrom === "object"
@@ -4652,17 +4766,13 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
           }
         : null;
 
-      if (!installId || !content) return;
+      if (!content) return;
 
-      const profile = await getProfileByInstallId(installId);
-      if (!profile || !profile.nameLocked || !profile.displayName) return;
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access) return;
+      const { profile, room } = access;
+      if (!profile.nameLocked || !profile.displayName) return;
 
-      let room = await Room.findOne({ slug: roomSlug });
-      if (!room && roomSlug === "general") {
-        room = await ensurePublicRoom("general");
-      }
-
-      if (!room || !profileCanAccessRoom(profile, room)) return;
       const directBlock = await directRoomBlockState(room, profile._id);
       if (directBlock.blocked) {
         socket.emit("message:error", {
@@ -4715,15 +4825,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("mark_seen", async ({ roomSlug, installId }) => {
+  socket.on("mark_seen", async (payload) => {
     try {
-      if (!roomSlug || !installId) return;
-
-      const profile = await getProfileByInstallId(installId);
-      if (!profile) return;
-
-      const room = await Room.findOne({ slug: roomSlug });
-      if (!room || !profileCanAccessRoom(profile, room)) return;
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access) return;
+      const { profile, room } = access;
 
       // Read-receipt privacy applies to direct chats. Group read state remains enabled.
       if (room.isDirect && profile.readReceipts === false) {
@@ -4753,15 +4860,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("typing", async ({ roomSlug, installId }) => {
+  socket.on("typing", async (payload) => {
     try {
-      if (!roomSlug || !installId) return;
-
-      const profile = await getProfileByInstallId(installId);
-      if (!profile?.displayName) return;
-
-      const room = await Room.findOne({ slug: roomSlug });
-      if (!room || !profileCanAccessRoom(profile, room)) return;
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access?.profile.displayName) return;
+      const { profile } = access;
 
       socket.to(roomSlug).emit("user_typing", {
         roomSlug,
@@ -4773,15 +4877,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("stop_typing", async ({ roomSlug, installId }) => {
+  socket.on("stop_typing", async (payload) => {
     try {
-      if (!roomSlug || !installId) return;
-
-      const profile = await getProfileByInstallId(installId);
-      if (!profile?.displayName) return;
-
-      const room = await Room.findOne({ slug: roomSlug });
-      if (!room || !profileCanAccessRoom(profile, room)) return;
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access?.profile.displayName) return;
+      const { profile } = access;
 
       socket.to(roomSlug).emit("user_stop_typing", {
         roomSlug,
@@ -4793,15 +4894,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("recording_audio", async ({ roomSlug, installId }) => {
+  socket.on("recording_audio", async (payload) => {
     try {
-      if (!roomSlug || !installId) return;
-
-      const profile = await getProfileByInstallId(installId);
-      if (!profile?.displayName) return;
-
-      const room = await Room.findOne({ slug: roomSlug });
-      if (!room || !profileCanAccessRoom(profile, room)) return;
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access?.profile.displayName) return;
+      const { profile } = access;
 
       socket.to(roomSlug).emit("user_recording_audio", {
         roomSlug,
@@ -4813,15 +4911,12 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
     }
   });
 
-  socket.on("stop_recording_audio", async ({ roomSlug, installId }) => {
+  socket.on("stop_recording_audio", async (payload) => {
     try {
-      if (!roomSlug || !installId) return;
-
-      const profile = await getProfileByInstallId(installId);
-      if (!profile?.displayName) return;
-
-      const room = await Room.findOne({ slug: roomSlug });
-      if (!room || !profileCanAccessRoom(profile, room)) return;
+      const { roomSlug } = payload || {};
+      const access = await authorizeSocketRoom(socket, roomSlug);
+      if (!access?.profile.displayName) return;
+      const { profile } = access;
 
       socket.to(roomSlug).emit("user_stop_recording_audio", {
         roomSlug,
@@ -4835,6 +4930,7 @@ socket.on("call:start", async ({ roomSlug, profileId, name, callType = "audio" }
 
   socket.on("disconnect", async () => {
     try {
+      clearTimeout(socket.data?.expiryTimer);
       const disconnectedProfileId = socket.data?.profileId ? String(socket.data.profileId) : "";
 
       for (const roomSlug of Object.keys(callRooms)) {

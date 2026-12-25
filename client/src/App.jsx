@@ -82,7 +82,13 @@ function AttachmentLoader() {
 }
 
 const API_BASE = "";
-const socket = io(API_BASE, { autoConnect: true });
+// The server decides who this connection belongs to from the sign-in token,
+// so the app connects only after sign-in and sends the token on every connection.
+const socket = io(API_BASE, {
+  autoConnect: false,
+  auth: (sendAuth) => sendAuth({ token: getAuthToken() }),
+});
+const SOCKET_RETRY_MS = 3000;
 
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -91,6 +97,31 @@ function urlBase64ToUint8Array(base64String) {
   const outputArray = new Uint8Array(rawData.length);
   for (let i = 0; i < rawData.length; i += 1) outputArray[i] = rawData.charCodeAt(i);
   return outputArray;
+}
+
+function canUseWebPush() {
+  // Electron exposes PushManager but has no push service behind it.
+  return !window.desktopApp?.isDesktop && "serviceWorker" in navigator && "PushManager" in window;
+}
+
+function usesServerKey(subscription, serverKey) {
+  const currentKey = subscription.options?.applicationServerKey;
+  if (!currentKey) return true;
+  const current = new Uint8Array(currentKey);
+  return current.length === serverKey.length && current.every((byte, index) => byte === serverKey[index]);
+}
+
+// Stops this device receiving the signed-out account's messages. The server
+// drops the dead subscription the next time it tries to send to it.
+async function removePushSubscription() {
+  try {
+    if (!canUseWebPush()) return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    await subscription?.unsubscribe();
+  } catch (error) {
+    console.warn("Could not remove the push subscription:", error);
+  }
 }
 
 
@@ -3818,56 +3849,74 @@ export default function App() {
   }, []);
 
 
-  async function enablePushNotifications() {
-    try {
-      if (!("Notification" in window)) {
-        alert("Notifications are not supported on this device.");
-        return;
-      }
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        alert("Push notifications are not supported on this browser.");
-        return;
-      }
+  // Subscribes this device if needed, and always saves the subscription so it
+  // belongs to the account that is signed in now.
+  async function syncPushSubscription() {
+    await navigator.serviceWorker.register("/sw.js");
+    const registration = await navigator.serviceWorker.ready;
 
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        alert("Notifications were not allowed.");
-        return;
-      }
+    const keyRes = await authFetch(`${API_BASE}/api/push/public-key`);
+    const keyPayload = await keyRes.json();
+    if (!keyRes.ok || !keyPayload.publicKey) throw new Error(keyPayload.error || "Push public key is not configured.");
+    const serverKey = urlBase64ToUint8Array(keyPayload.publicKey);
 
-      const registration = await navigator.serviceWorker.ready;
-      const existingSubscription = await registration.pushManager.getSubscription();
-      if (existingSubscription) {
-        alert("Notifications are already enabled.");
-        return;
-      }
-
-      const keyRes = await authFetch(`${API_BASE}/api/push/public-key`);
-      const keyPayload = await keyRes.json();
-      if (!keyRes.ok || !keyPayload.publicKey) throw new Error(keyPayload.error || "Push public key is not configured.");
-
-      const subscription = await registration.pushManager.subscribe({
+    let subscription = await registration.pushManager.getSubscription();
+    if (subscription && !usesServerKey(subscription, serverKey)) {
+      await subscription.unsubscribe();
+      subscription = null;
+    }
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(keyPayload.publicKey),
+        applicationServerKey: serverKey,
       });
+    }
 
-      const saveRes = await authFetch(`${API_BASE}/api/push/subscribe`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-install-id": installId,
-        },
-        body: JSON.stringify({ installId, subscription }),
-      });
-      const savePayload = await saveRes.json();
-      if (!saveRes.ok || savePayload.success === false) throw new Error(savePayload.error || "Failed to save notification subscription.");
+    const saveRes = await authFetch(`${API_BASE}/api/push/subscribe`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-install-id": installId,
+      },
+      body: JSON.stringify({ installId, subscription }),
+    });
+    const savePayload = await saveRes.json();
+    if (!saveRes.ok || savePayload.success === false) throw new Error(savePayload.error || "Failed to save notification subscription.");
+  }
 
+  async function enablePushNotifications() {
+    if (!("Notification" in window)) {
+      alert("This browser does not support notifications. On iPhone or iPad, add the app to your Home Screen and open it from there.");
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      alert("Notifications are not allowed for this app. Enable them from your browser or app settings.");
+      return;
+    }
+
+    if (!canUseWebPush()) {
+      alert("Notifications enabled while the app is running. This device does not support them when the app is closed.");
+      return;
+    }
+
+    try {
+      await syncPushSubscription();
       alert("Notifications enabled.");
     } catch (error) {
       console.error("Enable notifications error:", error);
-      alert(error.message || "Failed to enable notifications.");
+      alert(`Notifications will only work while the app is open. ${error.message || "Failed to enable push notifications."}`);
     }
   }
+
+  // Covers people who already allowed notifications, a change of account on this
+  // device, and a service worker that was reset.
+  useEffect(() => {
+    if (!canChat || !canUseWebPush()) return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    syncPushSubscription().catch((error) => console.warn("Push subscription sync failed:", error));
+  }, [canChat, installId]);
 
   async function updateArchiveBehaviour(keepArchivedOnNewMessage) {
     try {
@@ -3971,7 +4020,7 @@ export default function App() {
   function startIncomingRingtone() {
     if (incomingRingtoneAudioRef.current || ringtoneIntervalRef.current) return;
 
-    const audio = new Audio("/notifications/Landline.mp3");
+    const audio = new Audio("/notifications/landline.mp3");
     audio.loop = true;
     audio.volume = 0.9;
     incomingRingtoneAudioRef.current = audio;
@@ -4011,19 +4060,6 @@ export default function App() {
   }
 
 
-  async function requestBrowserNotifications() {
-    if (!("Notification" in window)) {
-      alert("This browser does not support desktop notifications.");
-      return "unsupported";
-    }
-    if (Notification.permission === "granted") return "granted";
-    if (Notification.permission === "denied") {
-      alert("Notifications are blocked for this app. Enable them from your browser or app settings.");
-      return "denied";
-    }
-    return Notification.requestPermission();
-  }
-
   function showLocalNotification({ title, body, tag, onClick }) {
     try {
       if (!("Notification" in window)) return;
@@ -4033,8 +4069,8 @@ export default function App() {
         tag,
         renotify: true,
         silent: false,
-        icon: "/vite.svg",
-        badge: "/vite.svg",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
       });
       notification.onclick = () => {
         window.focus();
@@ -4059,7 +4095,7 @@ export default function App() {
     showLocalNotification({
       title,
       body: isGeneral ? `${callerName} started a ${typeLabel.toLowerCase()}` : typeLabel,
-      tag: `incoming-call-${payload.roomSlug}`,
+      tag: `call-${payload.roomSlug}`,
       onClick: () => {
         setSidebarMode("chats");
         setActiveRoomSlug(payload.roomSlug);
@@ -4182,6 +4218,21 @@ export default function App() {
     setShowChatDetails(false);
     setShowSidebar(false);
   }
+
+  // A notification was clicked while the app is open: switch chat in place. If
+  // the chat is not in the list yet, stay silent and the service worker reloads.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return undefined;
+    const handleServiceWorkerMessage = (event) => {
+      const { type, roomSlug } = event.data || {};
+      if (type !== "OPEN_CHAT") return;
+      if (!roomsSorted.some((room) => room.slug === roomSlug)) return;
+      openHomeRoom(roomSlug);
+      event.ports[0]?.postMessage({ opened: true });
+    };
+    navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
+  }, [roomsSorted]);
 
   const savedContactIds = useMemo(() => new Set((profile?.savedContacts || []).map(String)), [profile?.savedContacts]);
   const favoriteContactIds = useMemo(() => new Set((profile?.favoriteContacts || []).map(String)), [profile?.favoriteContacts]);
@@ -4622,6 +4673,7 @@ export default function App() {
         setDisplayNameInput(account.displayName || "");
         setProfileStatusInput(account.profileStatus || "Available now");
       } catch (err) {
+        removePushSubscription();
         localStorage.removeItem(AUTH_TOKEN_KEY);
         localStorage.removeItem(ACCOUNT_INSTALL_ID_KEY);
         setAuthToken("");
@@ -4676,7 +4728,48 @@ export default function App() {
     }
   }
 
+  const isSignedIn = Boolean(authToken && session);
+
+  useEffect(() => {
+    if (!isSignedIn) return;
+
+    let retryTimer = null;
+
+    const handleConnectError = (err) => {
+      if (err?.data?.code === "AUTH_REQUIRED") {
+        handleLogout();
+        setError(err.message || "Please sign in again");
+        return;
+      }
+      // Socket.IO retries network failures itself, but not a refusal by the server.
+      if (!socket.active) {
+        window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(() => socket.connect(), SOCKET_RETRY_MS);
+      }
+    };
+
+    // The server closes the connection when a session is revoked. Reconnecting
+    // re-checks the token, and signs this device out if it is no longer valid.
+    const handleDisconnect = (reason) => {
+      if (reason === "io server disconnect") socket.connect();
+    };
+
+    socket.on("connect_error", handleConnectError);
+    socket.on("disconnect", handleDisconnect);
+    socket.connect();
+
+    return () => {
+      window.clearTimeout(retryTimer);
+      socket.off("connect_error", handleConnectError);
+      socket.off("disconnect", handleDisconnect);
+      socket.disconnect();
+      // Unsent events belong to the account that is leaving, so do not send them as the next one.
+      socket.sendBuffer = [];
+    };
+  }, [isSignedIn, authToken]);
+
   function handleLogout() {
+    removePushSubscription();
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(ACCOUNT_INSTALL_ID_KEY);
     setAuthToken("");
@@ -8090,7 +8183,7 @@ export default function App() {
               <div className="wa-section-label">Chat view</div>
               <div className="wa-settings-card">
                 <div className="wa-settings-title">Personalize this device</div>
-                <button className="wa-settings-btn" type="button" onClick={requestBrowserNotifications}>Enable call/message notifications</button>
+                <button className="wa-settings-btn" type="button" onClick={enablePushNotifications}>Enable call/message notifications</button>
                 <div className="wa-settings-note">Allows call and message alerts while this app is minimized, in another tab, or behind another window.</div>
                 <label className="wa-settings-label archive-behaviour-setting">
                   <span>Keep archived chats archived when new messages arrive</span>
