@@ -49,6 +49,7 @@
     "files": [
       "electron/**/*",
       "server.js",
+      "server/**/*",
       "package.json",
       "client/dist/**/*",
       "uploads/**/*",
