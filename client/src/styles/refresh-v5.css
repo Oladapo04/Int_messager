@@ -32,6 +32,10 @@ html[data-int-messager-appearance="dark"] {
 
 /* Avatars */
 #root :is(.wa-avatar, .wa-status-avatar-inner) {
+  position: relative !important;
+  overflow: hidden !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   display: grid !important;
   place-items: center !important;
   flex: none !important;
@@ -43,6 +47,16 @@ html[data-int-messager-appearance="dark"] {
   -webkit-text-fill-color: currentColor !important;
   font: 600 16px/1 var(--r-font) !important;
   letter-spacing: 0 !important;
+}
+/* Out of flow, so a photo's own shape can never stretch the circle. */
+#root :is(.wa-avatar, .wa-status-avatar-inner) > img {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  object-fit: cover !important;
+  border-radius: 50% !important;
 }
 #root .wa-avatar.header { width: 42px !important; height: 42px !important; font-size: 15px !important; }
 #root .wa-avatar.message { width: 30px !important; height: 30px !important; font-size: 11px !important; }
@@ -405,6 +419,8 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
   background: var(--r-incoming) !important;
   color: var(--r-text) !important;
 }
+/* Older sheets force dark text on everything inside a bubble. */
+#root :where(.wa-bubble) * { color: inherit !important; -webkit-text-fill-color: currentColor !important; }
 #root .wa-app .wa-bubble::before,
 #root .wa-app .wa-bubble::after { display: none !important; }
 #root .wa-app .wa-bubble.sequence-end { border-bottom-left-radius: 6px !important; }
@@ -829,6 +845,50 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 #root .v482-menu-divider { background: var(--r-line) !important; }
 #root .v481-cancel-action { border: 0 !important; background: var(--r-field) !important; color: var(--r-text) !important; -webkit-text-fill-color: currentColor !important; }
 #root .wa-chat-emoji-close { color: var(--r-text) !important; background: var(--r-field) !important; }
+
+#root .wa-app .wa-bubble .wa-reply-card { border-left-color: currentColor !important; }
+
+#root .wa-app .wa-danger-text-btn { min-height: 44px !important; padding: 0 14px !important; border: 0 !important; border-radius: 12px !important; background: var(--r-field) !important; color: var(--r-danger) !important; -webkit-text-fill-color: currentColor !important; font-size: 15px !important; font-weight: 600 !important; text-align: center !important; }
+
+/* Files in messages */
+#root .r-file { display: flex; align-items: center; gap: 12px; width: 360px; max-width: 100%; min-width: 0; color: inherit; }
+#root .r-file-link { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; text-decoration: none !important; }
+#root .r-file-kind { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 12px; background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; font-size: 12px; font-weight: 600; }
+#root .r-file-main { flex: 1; min-width: 0; }
+#root .r-file-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; line-height: 1.35; }
+#root .r-file-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.35; }
+#root .r-file-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+#root .r-file-actions a { display: grid; place-items: center; box-sizing: border-box; height: 38px; border-radius: 19px; background: color-mix(in srgb, currentColor 12%, transparent); color: inherit !important; -webkit-text-fill-color: currentColor !important; font-size: 14px; font-weight: 600; text-decoration: none; }
+#root .r-file-actions a:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+#root .r-file-open { padding: 0 14px; }
+#root .r-file-download { width: 38px; }
+#root .wa-app .wa-bubble:has(.r-file) { padding: 10px 12px !important; }
+
+@media (max-width: 760px) {
+  #root .r-file { width: min(270px, 66vw); }
+  #root .r-file-actions .r-file-open { display: none; }
+}
+
+/* Photos, videos and sound in messages */
+#root .wa-app .wa-bubble:has(.wa7-media-card) { padding: 4px !important; overflow: hidden !important; }
+#root .wa7-media-card { width: min(320px, 66vw) !important; max-width: 100% !important; border: 0 !important; border-radius: 14px !important; background: transparent !important; }
+#root .wa7-media-card :is(img, video) { border-radius: 14px !important; }
+#root .wa7-media-link { background: transparent !important; }
+#root .wa7-media-caption { padding: 6px 10px 4px !important; background: transparent !important; font-size: 13px !important; }
+#root .wa7-media-name { font-weight: 500 !important; }
+#root .wa7-audio-card { box-sizing: border-box !important; width: min(300px, 66vw) !important; min-width: 0 !important; max-width: 100% !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
+#root .wa7-audio-card .wa7-file-icon { width: 44px !important; min-width: 44px !important; height: 44px !important; flex: none !important; border-radius: 12px !important; background: color-mix(in srgb, currentColor 12%, transparent) !important; font-size: 0 !important; }
+#root .wa7-audio-card .wa7-file-icon svg { width: 20px; height: 20px; }
+#root .wa7-audio-card audio { display: block; width: 100% !important; margin-top: 6px; color-scheme: light; }
+#root .wa-app .wa-bubble .wa-audio-wrap { width: min(260px, 60vw) !important; min-width: 0 !important; max-width: 100% !important; }
+#root .wa-bubble .wa-audio-label { display: flex; align-items: center; gap: 4px; font-weight: 500 !important; font-size: 13px !important; }
+#root .wa-bubble .wa-voice-note { max-width: none !important; }
+#root .wa-bubble .wa-voice-waveform { overflow: hidden !important; }
+#root .wa-bubble .wa-voice-wave-bar { flex: 1 1 0 !important; width: auto !important; min-width: 1px !important; background: color-mix(in srgb, currentColor 32%, transparent) !important; }
+#root .wa-bubble :is(.wa-voice-wave-bar.played, .wa-voice-progress-thumb) { background: currentColor !important; }
+#root .wa-bubble .wa-voice-play-btn { border: 0 !important; background: var(--r-accent) !important; color: var(--r-on-accent) !important; }
+#root .wa-bubble.mine .wa-voice-play-btn { background: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
+#root .wa-bubble :is(.wa-voice-time, .wa-voice-speed-btn) { background: transparent !important; font-size: 13px !important; font-weight: 500 !important; }
 
 /* Voice recording */
 #root .wa-app .wa-recording-panel { flex-wrap: nowrap !important; padding: 8px 8px 8px 14px !important; border: 0 !important; background: var(--r-field) !important; }

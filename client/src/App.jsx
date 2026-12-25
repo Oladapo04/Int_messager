@@ -10348,93 +10348,6 @@ export default function App() {
             padding-inline: 10px !important;
           }
 
-          /* v4.11.10a — iPhone document-card layout.
-             Prevent Open/Download from collapsing into a narrow vertical column. */
-          .wa7-file-card {
-            width: min(100%, 330px) !important;
-            min-width: 0 !important;
-            max-width: calc(100vw - 56px) !important;
-            display: grid !important;
-            grid-template-columns: 48px minmax(0, 1fr) auto !important;
-            align-items: center !important;
-            column-gap: 10px !important;
-            padding: 10px !important;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
-          }
-
-          .wa7-file-icon {
-            width: 48px !important;
-            height: 48px !important;
-            min-width: 48px !important;
-            flex: 0 0 48px !important;
-          }
-
-          .wa7-file-main {
-            min-width: 0 !important;
-            width: 100% !important;
-            overflow: hidden !important;
-          }
-
-          .wa7-file-name,
-          .wa7-file-meta {
-            min-width: 0 !important;
-            max-width: 100% !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            white-space: nowrap !important;
-          }
-
-          .wa7-file-actions {
-            min-width: max-content !important;
-            width: max-content !important;
-            display: flex !important;
-            flex: 0 0 auto !important;
-            align-items: center !important;
-            justify-content: flex-end !important;
-            gap: 6px !important;
-            overflow: visible !important;
-          }
-
-          .wa7-file-actions a {
-            width: auto !important;
-            min-width: 38px !important;
-            height: 38px !important;
-            padding: 0 10px !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            flex: 0 0 auto !important;
-            white-space: nowrap !important;
-            word-break: keep-all !important;
-            overflow-wrap: normal !important;
-            line-height: 1 !important;
-          }
-
-          .wa7-file-actions a:first-child {
-            min-width: 54px !important;
-          }
-
-          /* PDF cards receive the same anti-collapse protection. */
-          .wa10-pdf-card {
-            width: min(100%, 340px) !important;
-            max-width: calc(100vw - 56px) !important;
-            grid-template-columns: 48px minmax(0, 1fr) auto !important;
-            box-sizing: border-box !important;
-          }
-
-          .wa10-pdf-actions,
-          .wa10-pdf-open,
-          .wa10-pdf-download {
-            flex-shrink: 0 !important;
-          }
-
-          .wa10-pdf-open {
-            min-width: 54px !important;
-            white-space: nowrap !important;
-            word-break: keep-all !important;
-          }
-
           /* v4.11.10a — true iOS dark composer.
              Target both app and HTML resolved appearance so System mode cannot
              leave the mobile composer tray white. */
@@ -10496,34 +10409,6 @@ export default function App() {
         }
 
         @media (max-width: 430px) {
-          /* Give file name space before sacrificing the action controls. */
-          .wa7-file-card {
-            max-width: calc(100vw - 40px) !important;
-            grid-template-columns: 44px minmax(0, 1fr) auto !important;
-            column-gap: 8px !important;
-            padding: 9px !important;
-          }
-
-          .wa7-file-icon {
-            width: 44px !important;
-            height: 44px !important;
-            min-width: 44px !important;
-          }
-
-          .wa7-file-actions {
-            gap: 4px !important;
-          }
-
-          .wa7-file-actions a {
-            height: 36px !important;
-            min-width: 36px !important;
-            padding-inline: 8px !important;
-          }
-
-          .wa7-file-actions a:first-child {
-            min-width: 50px !important;
-          }
-
           .wa-composer-wrap {
             padding-left: 6px !important;
             padding-right: 6px !important;

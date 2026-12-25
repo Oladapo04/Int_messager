@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { Download, Music } from "lucide-react";
 
 function formatBytes(value) {
   const bytes = Number(value || 0);
@@ -20,12 +21,6 @@ function fileNameOf(item) {
 function extensionOf(name) {
   const part = String(name || "").split(".").pop();
   return part && part !== name ? part.toUpperCase() : "FILE";
-}
-
-function isPdf(item) {
-  const mime = String(item?.mimeType || item?.fileType || "").toLowerCase();
-  const name = fileNameOf(item).toLowerCase();
-  return mime === "application/pdf" || name.endsWith(".pdf");
 }
 
 function detectKind(item) {
@@ -78,7 +73,7 @@ export default function AttachmentRenderer({ item, resolveMediaUrl = (value) => 
   if (kind === "audio") {
     return (
       <div className="wa7-audio-card">
-        <div className="wa7-file-icon audio">AUDIO</div>
+        <div className="wa7-file-icon audio" aria-hidden="true"><Music /></div>
         <div className="wa7-file-main">
           <div className="wa7-file-name" title={name}>{name}</div>
           <audio src={url} controls preload="metadata" />
@@ -87,41 +82,19 @@ export default function AttachmentRenderer({ item, resolveMediaUrl = (value) => 
     );
   }
 
-  if (isPdf(item)) {
-    return (
-      <article className="wa10-pdf-card" aria-label={`PDF attachment: ${name}`}>
-        <div className="wa10-pdf-icon" aria-hidden="true">
-          <span>PDF</span>
-        </div>
-
-        <div className="wa10-pdf-content">
-          <div className="wa10-pdf-name" title={name}>{name}</div>
-          <div className="wa10-pdf-meta">{size ? `${size} · PDF document` : "PDF document"}</div>
-        </div>
-
-        <div className="wa10-pdf-actions">
-          <a className="wa10-pdf-open" href={url} target="_blank" rel="noreferrer">
-            Open
-          </a>
-          <a className="wa10-pdf-download" href={url} download={name} aria-label={`Download ${name}`}>
-            <span aria-hidden="true">↓</span>
-          </a>
-        </div>
-      </article>
-    );
-  }
-
   return (
-    <div className="wa7-file-card">
-      <div className={`wa7-file-icon ${extensionOf(name).toLowerCase()}`}>{extensionOf(name).slice(0, 4)}</div>
-      <div className="wa7-file-main">
-        <div className="wa7-file-name" title={name}>{name}</div>
-        <div className="wa7-file-meta">{meta || "Document"}</div>
+    <article className="r-file" aria-label={`File: ${name}`}>
+      <a className="r-file-link" href={url} target="_blank" rel="noreferrer" aria-label={`Open ${name}`}>
+        <span className="r-file-kind" aria-hidden="true">{extensionOf(name).slice(0, 4)}</span>
+        <span className="r-file-main">
+          <span className="r-file-name" title={name}>{name}</span>
+          <span className="r-file-meta">{meta}</span>
+        </span>
+      </a>
+      <div className="r-file-actions">
+        <a className="r-file-open" href={url} target="_blank" rel="noreferrer" tabIndex={-1} aria-hidden="true">Open</a>
+        <a className="r-file-download" href={url} download={name} title="Download" aria-label={`Download ${name}`}><Download size={18} aria-hidden="true" /></a>
       </div>
-      <div className="wa7-file-actions">
-        <a href={url} target="_blank" rel="noreferrer">Open</a>
-        <a href={url} download={name}>↓</a>
-      </div>
-    </div>
+    </article>
   );
 }
