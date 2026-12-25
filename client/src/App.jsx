@@ -2,6 +2,13 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "rea
 import { apiFetch as authFetch, AUTH_TOKEN_KEY } from "./services/api";
 import { buildRtcConfig, safeSetRemoteDescription, safeRestartIce, replaceOutgoingVideoTrack } from "./call/webrtcUtils";
 import io from "socket.io-client";
+import {
+  ArrowDown, ArrowDownLeft, ArrowLeft, ArrowUp, ArrowUpRight, BellOff, Bookmark, Camera, CameraOff, Check, CheckCheck,
+  ChevronLeft, ChevronRight, Clock, Download, EllipsisVertical, FileText, Link, MessageCircle, Mic, MicOff, Monitor,
+  Moon, Pause, Pencil, Phone, PhoneOff, Pin, Play, Plus, Search, Smile, Square, SquarePen, Star, Sun, SunMoon, SwitchCamera,
+  Timer, UsersRound, Video, X,
+} from "lucide-react";
+import { getAvatarTone, getInitials } from "./utils/avatar";
 /* CSS architecture v4.11.4: foundation → features → theme → responsive polish. */
 import "./Version3.css";
 import "./styles/layout-v474.css";
@@ -53,6 +60,8 @@ import "./styles/performance-loading-v4113.css";
 
 /* Final semantic colour authority. Keep this as the last global CSS import. */
 import "./styles/theme-authority-v4115.css";
+// Current look. Keep last.
+import "./styles/refresh-v5.css";
 
 
 const AdminDashboard = lazy(() => import("./components/admin/AdminDashboard"));
@@ -139,7 +148,7 @@ const DRAFTS_STORAGE_PREFIX = "int_messager_drafts_v4109";
 const CHAT_LIST_FILTER_KEY = "int_messager_chat_filter_v4110";
 
 const APP_THEME_PRESETS = {
-  "light-grey": { label: "Classic", light: { app: "#eef2f6", sidebar: "#f8fafc", surface: "#ffffff", surface2: "#f1f5f9", chat: "#eaf0f6", incoming: "#ffffff", outgoing: "#d9fdd3", text: "#0f172a", muted: "#64748b", border: "#d8e0e8", accent: "#1687d9" }, dark: { app: "#0b141a", sidebar: "#111b21", surface: "#17232c", surface2: "#202c33", chat: "#0b141a", incoming: "#202c33", outgoing: "#005c4b", text: "#f0f2f5", muted: "#aebac1", border: "#2a3942", accent: "#00a884" } },
+  "light-grey": { label: "Classic blue", light: { app: "#f1f4f8", sidebar: "#ffffff", surface: "#ffffff", surface2: "#eef1f5", chat: "#f1f4f8", incoming: "#ffffff", outgoing: "#1d5fe0", outgoingText: "#ffffff", text: "#111827", muted: "#566273", border: "#e2e7ee", accent: "#1d5fe0", accentText: "#1a54c8" }, dark: { app: "#0d1217", sidebar: "#141a21", surface: "#141a21", surface2: "#202933", chat: "#0d1217", incoming: "#1e2731", outgoing: "#2a60cc", outgoingText: "#ffffff", text: "#e8ecf1", muted: "#9ca8b6", border: "#242d37", accent: "#2f6be3", accentText: "#8fb5ff" } },
   "soft-blue": { label: "Ocean Blue", light: { app: "#edf5ff", sidebar: "#f7fbff", surface: "#ffffff", surface2: "#e7f1fb", chat: "#e8f3ff", incoming: "#ffffff", outgoing: "#d8ebff", text: "#10233f", muted: "#61758c", border: "#cbdced", accent: "#1677c8" }, dark: { app: "#091622", sidebar: "#0d1d2b", surface: "#132638", surface2: "#193149", chat: "#08131d", incoming: "#173047", outgoing: "#174f72", text: "#f2f8ff", muted: "#b4c8d9", border: "#29465f", accent: "#4ab3ff" } },
   "emerald": { label: "Emerald", light: { app: "#edf8f3", sidebar: "#f7fcfa", surface: "#ffffff", surface2: "#e4f3ec", chat: "#e8f5ef", incoming: "#ffffff", outgoing: "#d3f3e2", text: "#123126", muted: "#627c72", border: "#c8ded4", accent: "#16835f" }, dark: { app: "#081713", sidebar: "#0d211a", surface: "#132b22", surface2: "#17372b", chat: "#081510", incoming: "#163529", outgoing: "#075e4b", text: "#effbf6", muted: "#b1cfc2", border: "#285242", accent: "#34d399" } },
   "violet": { label: "Violet", light: { app: "#f3efff", sidebar: "#faf8ff", surface: "#ffffff", surface2: "#eee8ff", chat: "#f0ecfb", incoming: "#ffffff", outgoing: "#e6dcff", text: "#24173f", muted: "#75678d", border: "#d8cff0", accent: "#7357d4" }, dark: { app: "#100c1a", sidebar: "#171123", surface: "#21182f", surface2: "#2a1f3c", chat: "#0f0a18", incoming: "#261d36", outgoing: "#4f3a78", text: "#f7f3ff", muted: "#c8bce0", border: "#493960", accent: "#a78bfa" } },
@@ -151,6 +160,16 @@ const APP_THEME_PRESETS = {
 function getAppThemePalette(themeName, appearance) {
   const preset = APP_THEME_PRESETS[themeName] || APP_THEME_PRESETS["light-grey"];
   return preset[appearance === "dark" ? "dark" : "light"];
+}
+
+// White or near-black, whichever reads better on the given hex colour.
+function readableTextOn(hex) {
+  const channels = [1, 3, 5].map((start) => {
+    const value = parseInt(String(hex).slice(start, start + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return 1.05 / (luminance + 0.05) >= 4.5 ? "#ffffff" : "#0b1220";
 }
 
 function draftStorageKey(profileId) {
@@ -272,7 +291,7 @@ function getOrCreateInstallId() {
 function formatTime(dateString) {
   if (!dateString) return "";
   return new Date(dateString).toLocaleTimeString([], {
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   });
 }
@@ -319,9 +338,9 @@ function formatPresenceLabel(profile) {
 
 function MessageReceipt({ status = "sent" }) {
   const normalized = ["sent", "delivered", "seen"].includes(status) ? status : "sent";
-  const symbol = normalized === "sent" ? "✓" : "✓✓";
+  const Icon = normalized === "sent" ? Check : CheckCheck;
   const label = normalized === "seen" ? "Seen" : normalized === "delivered" ? "Delivered" : "Sent";
-  return <span className={`wa-receipt wa-receipt-${normalized}`} title={label} aria-label={label}>{symbol}</span>;
+  return <span className={`wa-receipt wa-receipt-${normalized}`} title={label} role="img" aria-label={label}><Icon size={15} aria-hidden="true" /></span>;
 }
 
 function formatFileSize(bytes) {
@@ -503,17 +522,26 @@ function generateWaveBars(count = 38) {
   });
 }
 
-function getInitial(value) {
-  const text = String(value || "").trim();
-  return text ? text[0].toUpperCase() : "?";
-}
-
-function Avatar({ label, src = "", className = "" }) {
+function Avatar({ label, src = "", className = "", icon = null }) {
   return (
-    <div className={`wa-avatar ${className}`}>
-      {src ? <img src={resolveMediaUrl(src)} alt={label || "Profile"} /> : getInitial(label)}
+    <div className={`wa-avatar ${src || icon ? "" : getAvatarTone(label)} ${className}`}>
+      {src ? <img src={resolveMediaUrl(src)} alt={label || "Profile"} /> : icon || getInitials(label)}
     </div>
   );
+}
+
+function formatListTime(value) {
+  const date = new Date(value || "");
+  if (!value || Number.isNaN(date.getTime())) return "";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  const daysAgo = Math.round((today - day) / 86400000);
+  if (daysAgo <= 0) return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (daysAgo === 1) return "Yesterday";
+  if (daysAgo < 7) return date.toLocaleDateString([], { weekday: "short" });
+  return date.toLocaleDateString([], { day: "numeric", month: "short", ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 function DownloadButton({ href, fileName, className = "wa-attachment-action" }) {
@@ -797,7 +825,7 @@ function VoiceNotePlayer({
         onClick={togglePlayback}
         aria-label={isPlaying ? "Pause voice note" : "Play voice note"}
       >
-        {isPlaying ? "❚❚" : "▶"}
+        {isPlaying ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
       </button>
 
       <div className="wa-voice-track">
@@ -3324,8 +3352,8 @@ function MessageBubble({
 
       {(isPinned || isStarredByMe) ? (
         <div className="wa-message-flag-row">
-          {isPinned ? <span className="wa-message-flag">📌 Pinned</span> : null}
-          {isStarredByMe ? <span className="wa-message-flag">⭐ Starred</span> : null}
+          {isPinned ? <span className="wa-message-flag"><Pin size={12} aria-hidden="true" /> Pinned</span> : null}
+          {isStarredByMe ? <span className="wa-message-flag"><Star size={12} aria-hidden="true" /> Starred</span> : null}
         </div>
       ) : null}
 
@@ -3338,7 +3366,7 @@ function MessageBubble({
 
       {message.type === "audio" && !message.isDeleted ? (
         <div className="wa-audio-wrap">
-          <div className="wa-audio-label">🎤 Voice note</div>
+          <div className="wa-audio-label"><Mic size={14} aria-hidden="true" /> Voice note</div>
           <VoiceNotePlayer
             messageId={message._id || message.id}
             src={resolveMediaUrl(message.fileUrl)}
@@ -3361,24 +3389,29 @@ function MessageBubble({
         onReact={(emoji) => onReact(message._id, emoji)}
         onShowDetails={(emoji, userIds) => onShowReactionDetails?.(message, emoji, userIds)}
       />
-
-      <div className={`wa-meta ${useGroupTextTemplate ? "wa-group-text-meta" : ""}`}> 
-        <span>{formatTime(message.createdAt)}</span>
-        {message.isEdited ? <span className="wa-edited-label">Edited</span> : null}
-        {message.expiresAt ? <span className="wa-expiry-meta" title={new Date(message.expiresAt).toLocaleString()}>⏱ {expiryCountdownLabel(message.expiresAt)}</span> : null}
-        {mine ? <MessageReceipt status={message.status || "sent"} /> : null}
-        {!message.isDeleted ? (
-          <MessageActions
-            onOpen={(event) => {
-              event.stopPropagation();
-              const rect = event.currentTarget.getBoundingClientRect();
-              onOpenDesktopMenu(message, { x: rect.right + 8, y: rect.top });
-            }}
-          />
-        ) : null}
-      </div>
     </>
   );
+
+  // One time per run of messages. Edited and disappearing messages always show theirs.
+  const showMeta = isSequenceEnd || message.isEdited || message.expiresAt;
+  const meta = showMeta ? (
+    <div className="wa-meta">
+      <span>{formatTime(message.createdAt)}</span>
+      {message.isEdited ? <span className="wa-edited-label">Edited</span> : null}
+      {message.expiresAt ? <span className="wa-expiry-meta" title={new Date(message.expiresAt).toLocaleString()}><Timer size={12} aria-hidden="true" /> {expiryCountdownLabel(message.expiresAt)}</span> : null}
+      {mine ? <MessageReceipt status={message.status || "sent"} /> : null}
+    </div>
+  ) : null;
+
+  const actions = !message.isDeleted ? (
+    <MessageActions
+      onOpen={(event) => {
+        event.stopPropagation();
+        const rect = event.currentTarget.getBoundingClientRect();
+        onOpenDesktopMenu(message, { x: rect.right + 8, y: rect.top });
+      }}
+    />
+  ) : null;
 
   if (mine) {
     return (
@@ -3394,7 +3427,13 @@ function MessageBubble({
         onTouchMove={onCancelLongPressReaction}
         onTouchCancel={onCancelLongPressReaction}
       >
-        <div className={`wa-bubble mine wa-bubble-${message.type || "text"} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
+        <div className="r-message-stack">
+          <div className="r-message-line">
+            {actions}
+            <div className={`wa-bubble mine wa-bubble-${message.type || "text"} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
+          </div>
+          {meta}
+        </div>
       </div>
     );
   }
@@ -3416,7 +3455,11 @@ function MessageBubble({
         {isGroupChat ? (isSequenceEnd ? <Avatar label={senderDisplayName} src={senderAvatarUrl} className="message" /> : <span className="wa-avatar-spacer" aria-hidden="true" />) : null}
 
         <div className="wa-message-content-wrap">
-          <div className={`wa-bubble wa-bubble-${message.type || "text"} ${useGroupTextTemplate ? "wa-group-text-template" : ""} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
+          <div className="r-message-line">
+            <div className={`wa-bubble wa-bubble-${message.type || "text"} ${useGroupTextTemplate ? "wa-group-text-template" : ""} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
+            {actions}
+          </div>
+          {meta}
         </div>
       </div>
     </div>
@@ -3538,7 +3581,7 @@ export default function App() {
   const [developerStatus, setDeveloperStatus] = useState("");
   const [desktopSidebarWidth, setDesktopSidebarWidth] = useState(() => {
     const savedWidth = Number(localStorage.getItem(DESKTOP_SIDEBAR_WIDTH_KEY));
-    return Number.isFinite(savedWidth) && savedWidth >= 440 && savedWidth <= 620 ? savedWidth : 520;
+    return Number.isFinite(savedWidth) && savedWidth >= 420 && savedWidth <= 620 && savedWidth !== 520 ? savedWidth : 452;
   });
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [chatPrefs, setChatPrefs] = useState(loadChatPrefs);
@@ -3678,6 +3721,24 @@ export default function App() {
     document.documentElement.dataset.intMessagerAppearance = resolvedAppearance;
     document.documentElement.style.colorScheme = resolvedAppearance;
 
+    // The refresh stylesheet reads these, including in dialogs drawn outside .wa-app.
+    const tokens = {
+      "--r-page": activeAppTheme.app,
+      "--r-surface": activeAppTheme.sidebar,
+      "--r-field": activeAppTheme.surface2,
+      "--r-chat": activeAppTheme.chat,
+      "--r-incoming": activeAppTheme.incoming,
+      "--r-outgoing": activeAppTheme.outgoing,
+      "--r-outgoing-text": activeAppTheme.outgoingText || activeAppTheme.text,
+      "--r-text": activeAppTheme.text,
+      "--r-muted": resolvedAppearance === "light" ? `color-mix(in srgb, ${activeAppTheme.muted} 80%, ${activeAppTheme.text})` : activeAppTheme.muted,
+      "--r-line": activeAppTheme.border,
+      "--r-accent": activeAppTheme.accent,
+      "--r-on-accent": readableTextOn(activeAppTheme.accent),
+      "--r-accent-text": activeAppTheme.accentText || `color-mix(in srgb, ${activeAppTheme.accent} 78%, ${activeAppTheme.text})`,
+    };
+    Object.entries(tokens).forEach(([name, value]) => document.documentElement.style.setProperty(name, value));
+
     const themeColor = resolvedAppearance === "dark"
       ? (activeAppTheme.sidebar || activeAppTheme.app || "#0b141a")
       : (activeAppTheme.sidebar || activeAppTheme.app || "#f8fafc");
@@ -3689,7 +3750,7 @@ export default function App() {
     }
     themeMeta.setAttribute("content", themeColor);
     document.body.style.backgroundColor = themeColor;
-  }, [appearanceMode, resolvedAppearance, activeAppTheme.sidebar, activeAppTheme.app]);
+  }, [appearanceMode, resolvedAppearance, activeAppTheme]);
 
   async function installPwaApp() {
     if (!pwaInstallPrompt) {
@@ -3736,6 +3797,7 @@ export default function App() {
   const remoteTypingTimeoutRef = useRef(null);
   const recordingTimeoutRef = useRef(null);
   const longPressTimerRef = useRef(null);
+  const longPressOpenedRef = useRef(false);
   const roomLongPressTimerRef = useRef(null);
   const skipRoomClickRef = useRef(false);
 
@@ -4202,11 +4264,6 @@ export default function App() {
 
   const unreadRooms = useMemo(
     () => roomsSorted.filter((room) => Number(unreadCounts[room.slug] || 0) > 0).slice(0, 3),
-    [roomsSorted, unreadCounts]
-  );
-
-  const recentRooms = useMemo(
-    () => roomsSorted.filter((room) => Number(unreadCounts[room.slug] || 0) === 0).slice(0, 3),
     [roomsSorted, unreadCounts]
   );
 
@@ -4961,9 +5018,16 @@ export default function App() {
     const roomMessages = messagesByRoom[activeRoomSlug] || [];
     if (!roomMessages.length) return;
 
-    const timer = window.setTimeout(() => {
+    let timer = 0;
+    let attempts = 0;
+    const openAtLatest = () => {
       const listEl = messageListRef.current;
-      if (!listEl) return;
+      if (!listEl) {
+        // The conversation view loads on demand, so the first open can get here before it exists.
+        attempts += 1;
+        if (attempts < 50) timer = window.setTimeout(openAtLatest, 100);
+        return;
+      }
 
       // v4.11.10: opening a conversation always starts at the newest message.
       // This runs once per room open only. It does NOT run again when new
@@ -4973,7 +5037,8 @@ export default function App() {
       updateChatBottomState(listEl);
       clearNewMessageNavigation();
       markActiveRoomSeenFromScroll();
-    }, 100);
+    };
+    timer = window.setTimeout(openAtLatest, 100);
 
     return () => window.clearTimeout(timer);
   }, [activeRoomSlug, messagesByRoom]);
@@ -7376,8 +7441,10 @@ export default function App() {
 
   function startLongPressReaction(message, event) {
     window.clearTimeout(longPressTimerRef.current);
+    longPressOpenedRef.current = false;
     const touch = event.touches?.[0];
     longPressTimerRef.current = window.setTimeout(() => {
+      longPressOpenedRef.current = true;
       if (window.matchMedia("(max-width: 760px)").matches) {
         if (navigator.vibrate) navigator.vibrate(18);
         setMobileMessageActions({ message });
@@ -7390,8 +7457,11 @@ export default function App() {
     }, 450);
   }
 
-  function cancelLongPressReaction() {
+  function cancelLongPressReaction(event) {
     window.clearTimeout(longPressTimerRef.current);
+    // Lifting the finger after a long press must not tap the menu that just opened under it.
+    if (event?.type === "touchend" && longPressOpenedRef.current && event.cancelable) event.preventDefault();
+    longPressOpenedRef.current = false;
   }
 
   function openChatEmojiPicker(target) {
@@ -7430,7 +7500,7 @@ export default function App() {
     if (!isResizingSidebar) return undefined;
 
     const handlePointerMove = (event) => {
-      setDesktopSidebarWidth(Math.min(620, Math.max(440, event.clientX)));
+      setDesktopSidebarWidth(Math.min(620, Math.max(420, event.clientX)));
     };
     const stopResizing = () => {
       setIsResizingSidebar(false);
@@ -7663,7 +7733,38 @@ export default function App() {
             }}
           />
           <div className="wa-sidebar-panel">
-          <div className="wa-brand"><img src="/icons/icon-192.png" alt="" /><span>Int-Messager</span><em>{sidebarMode}</em></div>
+          <div className="r-panel-head">
+            {sidebarMode === "people" ? (
+              <button type="button" className="r-round-btn plain" onClick={() => { setSidebarMode("chats"); setChatSearch(""); }} aria-label="Back to chats" title="Back to chats"><ChevronLeft size={22} aria-hidden="true" /></button>
+            ) : null}
+            <h1>{sidebarMode === "chats" ? (showArchivedChats ? "Archived" : "Chats") : { people: "Contacts", updates: "Updates", calls: "Calls", settings: "Settings" }[sidebarMode]}</h1>
+            {sidebarMode === "chats" ? (
+              <div className="r-panel-actions">
+                <button
+                  type="button"
+                  className="r-round-btn"
+                  onClick={() => {
+                    setNewGroupName("");
+                    setNewGroupMemberIds([]);
+                    setShowCreateGroup(true);
+                  }}
+                  title="New group"
+                  aria-label="New group"
+                >
+                  <UsersRound size={20} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="r-round-btn accent"
+                  onClick={() => { setSidebarMode("people"); setChatSearch(""); window.setTimeout(() => chatSearchInputRef.current?.focus(), 0); }}
+                  title="New chat"
+                  aria-label="New chat"
+                >
+                  <SquarePen size={20} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+          </div>
 
           <button
             type="button"
@@ -7681,7 +7782,7 @@ export default function App() {
               <div className="wa-room-title">{profile.displayName}</div>
               <div className="wa-profile-sub">{profile.profileStatus || "Available now"}</div>
             </div>
-            <span className="wa-profile-edit">✎</span>
+            <span className="wa-profile-edit"><Pencil size={16} aria-hidden="true" /></span>
           </button>
 
           <div className="wa-side-switcher">
@@ -7723,14 +7824,15 @@ export default function App() {
             </button>
           </div>
 
-          {sidebarMode !== "updates" ? (
-            <input
+          {sidebarMode !== "updates" && sidebarMode !== "settings" ? (
+            <label className="r-search"><Search size={19} aria-hidden="true" /><input
+              aria-label={sidebarMode === "chats" ? "Search chats" : sidebarMode === "people" ? "Search contacts" : "Search calls"}
               ref={chatSearchInputRef}
               className="wa-search-input"
               value={chatSearch}
               onChange={(e) => setChatSearch(e.target.value)}
-              placeholder={sidebarMode === "chats" ? "Search chats" : sidebarMode === "people" ? "Search contacts" : sidebarMode === "settings" ? "Personalize chat" : "Search calls"}
-            />
+              placeholder={sidebarMode === "chats" ? "Search chats" : sidebarMode === "people" ? "Search contacts" : "Search calls"}
+            /></label>
           ) : null}
 
           {sidebarMode === "chats" && chatSearch.trim().length >= 2 ? (
@@ -7880,39 +7982,6 @@ export default function App() {
 
           {sidebarMode === "chats" ? (
             <>
-              <div className="wa-chat-list-heading wa-premium-chat-heading">
-                <div>
-                  <div className="wa-section-label">{showArchivedChats ? "Archived chats" : "Chats"}</div>
-                  {!showArchivedChats ? <small className="wa-premium-chat-count">{premiumChatFilterCounts.all} conversations</small> : null}
-                </div>
-                <div className="wa-premium-chat-heading-actions">
-                  <button
-                    type="button"
-                    className="wa-premium-new-chat"
-                    onClick={() => { setSidebarMode("people"); setChatSearch(""); window.setTimeout(() => chatSearchInputRef.current?.focus(), 0); }}
-                    title="New chat"
-                    aria-label="New chat"
-                  >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    className="wa-premium-new-group"
-                    onClick={() => {
-                      setNewGroupName("");
-                      setNewGroupMemberIds([]);
-                      setShowCreateGroup(true);
-                    }}
-                    title="New group"
-                    aria-label="New group"
-                  >
-                    <span aria-hidden="true">👥</span>
-                  </button>
-                  <button type="button" className="wa-archive-toggle" onClick={() => setShowArchivedChats((value) => !value)}>
-                    {showArchivedChats ? "Back" : `Archived (${(chatOrgPrefs.archivedRooms || []).length})`}
-                  </button>
-                </div>
-              </div>
               {!showArchivedChats ? (
                 <div className="wa-premium-chat-filters" role="tablist" aria-label="Filter chats">
                   {[
@@ -7930,10 +7999,15 @@ export default function App() {
                       onClick={() => setChatListFilter(value)}
                     >
                       <span>{label}</span>
-                      {Number(count) > 0 && value !== "all" ? <em>{count}</em> : null}
+                      {Number(count) > 0 && value === "unread" ? <em>{count}</em> : null}
                     </button>
                   ))}
                 </div>
+              ) : null}
+              {showArchivedChats || (chatOrgPrefs.archivedRooms || []).length ? (
+                <button type="button" className="wa-archive-toggle" onClick={() => setShowArchivedChats((value) => !value)}>
+                  {showArchivedChats ? "Back to chats" : `Archived (${(chatOrgPrefs.archivedRooms || []).length})`}
+                </button>
               ) : null}
               {filteredRooms.map((room) => {
                 const roomDraft = draftsByRoom[room.slug] || "";
@@ -7981,39 +8055,42 @@ export default function App() {
                     }
                   }}
                 >
-                  <Avatar label={getRoomDisplayName(room, profile?.displayName, currentProfileId, profiles)} src={getRoomAvatarSrc(room)} />
+                  <Avatar
+                    label={getRoomDisplayName(room, profile?.displayName, currentProfileId, profiles)}
+                    src={getRoomAvatarSrc(room)}
+                    className={room.isSaved ? "saved" : ""}
+                    icon={room.isSaved ? <Bookmark size={22} aria-hidden="true" /> : null}
+                  />
 
                   <div className="wa-room-content">
                     <div className="wa-room-row-top">
                       <div
                         className="wa-room-title"
-                        style={{ fontWeight: unreadCounts[room.slug] ? 800 : 700 }}
+                        
                       >
                         {getRoomDisplayName(room, profile?.displayName, currentProfileId, profiles)}
                       </div>
 
-                      <span className="wa-room-flags">
-                        {room.isSaved ? <span title="Saved Messages">⭐</span> : null}
-                        {(chatOrgPrefs.pinnedRooms || []).includes(room.slug) ? <span title="Pinned">📌</span> : null}
-                        {(chatOrgPrefs.mutedRooms || []).includes(room.slug) ? <span title="Muted">🔕</span> : null}
-                        {scheduledCount ? <span className="wa-scheduled-room-flag" title={`${scheduledCount} scheduled message${scheduledCount === 1 ? "" : "s"}`}>🕒{scheduledCount > 1 ? scheduledCount : ""}</span> : null}
-                      </span>
                       {room.activeCall ? <span className="wa-call-badge">Live call</span> : null}
-
-                      {(unreadCounts[room.slug] || (chatOrgPrefs.manuallyUnreadRooms || []).includes(room.slug)) ? (
-                        <span className="wa-unread-badge">{unreadCounts[room.slug] || "•"}</span>
-                      ) : null}
+                      <span className={`r-room-time ${unreadCounts[room.slug] ? "unread" : ""}`}>{formatListTime(room.lastMessageAt)}</span>
                     </div>
 
-                    <div
-                      className="wa-room-sub"
-                      style={{ fontWeight: unreadCounts[room.slug] ? 700 : 400 }}
-                    >
+                    <div className="r-room-row-bottom">
+                    <div className={`wa-room-sub ${unreadCounts[room.slug] ? "unread" : ""}`}>
                       {room.activeCall
                         ? `${room.activeCallParticipants?.length || 1} in voice call`
                         : roomDraft.trim()
                           ? <><span className="wa-draft-label">Draft:</span> {compactDraftPreview(roomDraft)}</>
                           : room.lastMessageText || (room.slug === "general" ? "Public room" : room.isSaved ? "Private notes" : room.isDirect ? "No messages yet" : "No messages yet")}
+                    </div>
+                      <span className="wa-room-flags">
+                        {(chatOrgPrefs.pinnedRooms || []).includes(room.slug) ? <span title="Pinned" role="img" aria-label="Pinned"><Pin size={14} aria-hidden="true" /></span> : null}
+                        {(chatOrgPrefs.mutedRooms || []).includes(room.slug) ? <span title="Muted" role="img" aria-label="Muted"><BellOff size={14} aria-hidden="true" /></span> : null}
+                        {scheduledCount ? <span className="wa-scheduled-room-flag" title={`${scheduledCount} scheduled message${scheduledCount === 1 ? "" : "s"}`}><Clock size={14} aria-hidden="true" />{scheduledCount > 1 ? scheduledCount : ""}</span> : null}
+                      </span>
+                      {(unreadCounts[room.slug] || (chatOrgPrefs.manuallyUnreadRooms || []).includes(room.slug)) ? (
+                        <span className="wa-unread-badge" aria-label={unreadCounts[room.slug] ? `${unreadCounts[room.slug]} unread` : "Marked as unread"}>{unreadCounts[room.slug] || ""}</span>
+                      ) : null}
                     </div>
                   </div>
                 </button>
@@ -8021,7 +8098,7 @@ export default function App() {
               })}
               {!filteredRooms.length ? (
                 <div className="wa-premium-empty-state">
-                  <div className="wa-premium-empty-icon">{chatListFilter === "unread" ? "✓" : chatListFilter === "favourites" ? "★" : chatListFilter === "groups" ? "◉" : "💬"}</div>
+                  <div className="wa-premium-empty-icon">{chatListFilter === "unread" ? <Check size={24} /> : chatListFilter === "favourites" ? <Star size={24} /> : chatListFilter === "groups" ? <UsersRound size={24} /> : <MessageCircle size={24} />}</div>
                   <strong>{chatSearch.trim() ? "No chats found" : chatListFilter === "unread" ? "You’re all caught up" : chatListFilter === "favourites" ? "No favourite chats yet" : chatListFilter === "groups" ? "No groups yet" : "No conversations yet"}</strong>
                   <small>{chatSearch.trim() ? "Try a different search." : chatListFilter === "unread" ? "New unread conversations will appear here." : chatListFilter === "favourites" ? "Favourite a contact to keep important conversations close." : chatListFilter === "groups" ? "Create or join a group to see it here." : "Start a new conversation from Contacts."}</small>
                   {!chatSearch.trim() && chatListFilter !== "unread" ? <button type="button" onClick={() => { setSidebarMode("people"); setChatSearch(""); }}>Start a chat</button> : null}
@@ -8032,7 +8109,6 @@ export default function App() {
             <Suspense fallback={<FeatureLoader label="Loading updates…" />}><StatusUpdates currentProfile={profile} /></Suspense>
           ) : sidebarMode === "calls" ? (
             <>
-              <div className="wa-section-label">Calls</div>
               {groupedCallHistory.length ? groupedCallHistory.map((group) => (
                 <section className="wa-call-history-group" key={group.label}>
                   <div className="wa-call-history-date">{group.label}</div>
@@ -8059,7 +8135,7 @@ export default function App() {
                             </span>
                           </div>
                           <div className="wa-call-history-meta">
-                            <span className={`wa-call-direction ${direction}`}>{direction === "outgoing" ? "↗" : "↙"}</span>
+                            <span className={`wa-call-direction ${direction}`}>{direction === "outgoing" ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowDownLeft size={14} aria-hidden="true" />}</span>
                             <span>{direction === "outgoing" ? "Outgoing" : "Incoming"}</span>
                             <span>·</span>
                             <span>{isVideo ? "Video" : "Audio"}</span>
@@ -8073,7 +8149,7 @@ export default function App() {
                             ) : null}
                           </div>
                         </div>
-                        <span className="wa-call-history-redial" aria-hidden="true">{isVideo ? "📹" : "📞︎"}</span>
+                        <span className="wa-call-history-redial" aria-hidden="true">{isVideo ? <Video size={20} /> : <Phone size={19} />}</span>
                       </button>
                     );
                   })}
@@ -8203,7 +8279,7 @@ export default function App() {
                         aria-pressed={appearanceMode === mode}
                         onClick={() => setAppearanceMode(mode)}
                       >
-                        {mode === "light" ? "☀ Light" : mode === "dark" ? "◐ Dark" : "◉ System"}
+                        {mode === "light" ? <><Sun size={16} aria-hidden="true" /> Light</> : mode === "dark" ? <><Moon size={16} aria-hidden="true" /> Dark</> : <><SunMoon size={16} aria-hidden="true" /> System</>}
                       </button>
                     ))}
                   </div>
@@ -8231,27 +8307,6 @@ export default function App() {
             </>
           ) : (
             <>
-              <div className="wa-contacts-heading wa-new-chat-heading">
-                <div className="wa-new-chat-heading-copy">
-                  <button
-                    type="button"
-                    className="wa-new-chat-back"
-                    onClick={() => {
-                      setSidebarMode("chats");
-                      setChatSearch("");
-                    }}
-                    aria-label="Back to chats"
-                    title="Back to chats"
-                  >
-                    ‹
-                  </button>
-                  <div>
-                    <div className="wa-section-label">New chat</div>
-                    <small>{savedContactIds.size} saved · {favoriteContactIds.size} favourites</small>
-                  </div>
-                </div>
-              </div>
-
               <div className="wa-new-chat-quick-actions">
                 <button
                   type="button"
@@ -8262,9 +8317,9 @@ export default function App() {
                     setShowCreateGroup(true);
                   }}
                 >
-                  <span className="wa-new-chat-quick-icon" aria-hidden="true">👥</span>
+                  <span className="wa-new-chat-quick-icon" aria-hidden="true"><UsersRound size={21} /></span>
                   <span><strong>New group</strong><small>Create a conversation with several people</small></span>
-                  <span className="wa-new-chat-chevron" aria-hidden="true">›</span>
+                  <span className="wa-new-chat-chevron" aria-hidden="true"><ChevronRight size={20} /></span>
                 </button>
 
                 <button
@@ -8280,9 +8335,9 @@ export default function App() {
                     }
                   }}
                 >
-                  <span className="wa-new-chat-quick-icon saved" aria-hidden="true">★</span>
+                  <span className="wa-new-chat-quick-icon saved" aria-hidden="true"><Bookmark size={21} /></span>
                   <span><strong>Saved Messages</strong><small>Keep notes and messages for yourself</small></span>
-                  <span className="wa-new-chat-chevron" aria-hidden="true">›</span>
+                  <span className="wa-new-chat-chevron" aria-hidden="true"><ChevronRight size={20} /></span>
                 </button>
               </div>
 
@@ -8326,8 +8381,8 @@ export default function App() {
                           <span className="wa-user-content"><span className="wa-user-name">{user.displayName}</span><span className="wa-user-sub">{user.online ? "Online" : user.profileStatus || "Available now"}</span></span>
                         </button>
                         <div className="wa-contact-actions">
-                          <button type="button" title={saved ? "Remove from saved contacts" : "Save contact"} disabled={contactManageBusyId === userId} onClick={() => updateContactPreference(userId, { saved: !saved })}>{saved ? "✓ Saved" : "+ Save"}</button>
-                          <button type="button" title={favorite ? "Remove favourite" : "Add favourite"} disabled={contactManageBusyId === userId} onClick={() => updateContactPreference(userId, { favorite: !favorite })}>{favorite ? "★" : "☆"}</button>
+                          <button type="button" title={saved ? "Remove from saved contacts" : "Save contact"} disabled={contactManageBusyId === userId} onClick={() => updateContactPreference(userId, { saved: !saved })}>{saved ? <><Check size={16} aria-hidden="true" /> Saved</> : "Save"}</button>
+                          <button type="button" title={favorite ? "Remove favourite" : "Add favourite"} aria-label={favorite ? "Remove favourite" : "Add favourite"} aria-pressed={favorite} className={`r-star ${favorite ? "on" : ""}`} disabled={contactManageBusyId === userId} onClick={() => updateContactPreference(userId, { favorite: !favorite })}><Star size={18} aria-hidden="true" /></button>
                         </div>
                       </div>
                     );
@@ -8352,7 +8407,7 @@ export default function App() {
             document.body.classList.add("wa-resizing-sidebar");
             event.currentTarget.setPointerCapture?.(event.pointerId);
           }}
-          onDoubleClick={() => setDesktopSidebarWidth(520)}
+          onDoubleClick={() => setDesktopSidebarWidth(452)}
         />
 
         <section className="wa-main">
@@ -8384,7 +8439,7 @@ export default function App() {
                   title="Back to chats"
                   aria-label="Back to chats"
                 >
-                  ←
+                  <ArrowLeft size={24} aria-hidden="true" />
                 </button>
               ) : null}
 
@@ -8427,8 +8482,9 @@ export default function App() {
                 className={`wa-icon-btn call-action `}
                 onClick={inCall ? () => joinCall() : startCall}
                 title={inCall ? "Open call" : activeRoomHasCall ? "Join call" : "Start audio call"}
+                aria-label={inCall ? "Open call" : activeRoomHasCall ? "Join call" : "Start audio call"}
               >
-                {activeRoomHasCall && !inCall ? "Join" : <span className="wa-call-icon wa-voice-call-icon" aria-hidden="true">📞︎</span>}
+                {activeRoomHasCall && !inCall ? "Join" : <Phone size={21} aria-hidden="true" />}
               </button>
 
               <button
@@ -8436,8 +8492,9 @@ export default function App() {
                 className={`wa-icon-btn call-action `}
                 onClick={startVideoCall}
                 title={inCall ? "Turn on video" : "Start video call"}
+                aria-label={inCall ? "Turn on video" : "Start video call"}
               >
-                <span className="wa-call-icon">📹</span>
+                <Video size={23} aria-hidden="true" />
               </button>
 
               <button
@@ -8445,8 +8502,9 @@ export default function App() {
                 className="wa-icon-btn wa-header-search-btn"
                 onClick={() => setShowMessageSearch((v) => !v)}
                 title="Search messages"
+                aria-label="Search messages"
               >
-                🔍
+                <Search size={21} aria-hidden="true" />
               </button>
 
               
@@ -8459,7 +8517,7 @@ export default function App() {
                 aria-label="More chat options"
                 aria-expanded={showMobileChatMenu}
               >
-                ⋮
+                <EllipsisVertical size={22} aria-hidden="true" />
               </button>
 
               {showMobileChatMenu ? (
@@ -8547,7 +8605,7 @@ export default function App() {
           >
             {activePinnedMessages.length ? (
               <div className="wa-pinned-strip">
-                <strong>📌 Pinned</strong>
+                <strong><Pin size={14} aria-hidden="true" /> Pinned</strong>
                 {activePinnedMessages.slice(-3).map((message) => (
                   <button
                     key={message._id}
@@ -8572,7 +8630,7 @@ export default function App() {
                 aria-label={newMessagesBelow > 0 ? `${newMessagesBelow} new messages. Jump to latest.` : "Jump to latest message"}
                 title={newMessagesBelow > 0 ? `${newMessagesBelow} new messages` : "Jump to latest"}
               >
-                <span aria-hidden="true">↓</span>
+                <ArrowDown size={18} aria-hidden="true" />
                 {newMessagesBelow > 0 ? (
                   <strong>{newMessagesBelow === 1 ? "1 new message" : `${newMessagesBelow} new messages`}</strong>
                 ) : null}
@@ -8630,7 +8688,7 @@ export default function App() {
                 <div className="wa-bubble mine pending">
                   {item.type === "audio" ? (
                     <div className="wa-audio-wrap">
-                      <div className="wa-audio-label">🎤 Voice note</div>
+                      <div className="wa-audio-label"><Mic size={14} aria-hidden="true" /> Voice note</div>
                       <div className="wa-uploading-audio">
                         Transferring voice note… {Math.max(0, Math.min(item.progress || 0, 100))}%
                       </div>
@@ -8665,50 +8723,10 @@ export default function App() {
               className="wa-icon-btn"
               onClick={() => fileInputRef.current?.click()}
               title="Attach file"
+              aria-label="Attach file"
             >
-              📎
+              <Plus size={24} aria-hidden="true" />
             </button>
-
-            <button
-              type="button"
-              className="wa-icon-btn"
-              title="Add emoji"
-              onClick={(e) => {
-                e.stopPropagation();
-                openChatEmojiPicker(e.currentTarget);
-              }}
-            >
-              😊
-            </button>
-
-            <button
-              type="button"
-              className={`wa-icon-btn ${isRecording ? "recording" : ""}`}
-              title={isRecording ? "Stop and send recording" : "Start recording"}
-              onClick={() => {
-                if (isRecording) stopVoiceRecording();
-                else startVoiceRecording();
-              }}
-            >
-              {isRecording ? "⏹" : "🎤"}
-            </button>
-
-            {isRecording ? (
-              <button
-                type="button"
-                className="wa-icon-btn"
-                title="Cancel recording"
-                onClick={cancelVoiceRecording}
-                style={{
-                  background: "#dc2626",
-                  color: "#fff",
-                  fontWeight: 800,
-                  minWidth: 44,
-                }}
-              >
-                ✕
-              </button>
-            ) : null}
 
             <input
               ref={fileInputRef}
@@ -8744,6 +8762,7 @@ export default function App() {
                 </div>
               ) : null}
 
+              <div className="r-input-row">
               <input
                 ref={messageInputRef}
                 className="wa-input"
@@ -8765,11 +8784,39 @@ export default function App() {
                   slugifyRoomName(activeRoomSlug || "general")
                 }`}
               />
+              <button
+                type="button"
+                className="wa-icon-btn r-emoji-btn"
+                title="Add emoji"
+                aria-label="Add emoji"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openChatEmojiPicker(e.currentTarget);
+                }}
+              >
+                <Smile size={22} aria-hidden="true" />
+              </button>
+              </div>
             </div>
 
-            <button type="button" className="wa-send-btn" onClick={handleSendMessage}>
-              Send
-            </button>
+            {messageInput.trim() && !isRecording ? (
+              <button type="button" className="wa-send-btn" onClick={handleSendMessage} title="Send message" aria-label="Send message">
+                <ArrowUp size={22} aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`wa-send-btn r-mic-btn ${isRecording ? "recording" : ""}`}
+                title={isRecording ? "Stop and send recording" : "Record voice message"}
+                aria-label={isRecording ? "Stop and send recording" : "Record voice message"}
+                onClick={() => {
+                  if (isRecording) stopVoiceRecording();
+                  else startVoiceRecording();
+                }}
+              >
+                {isRecording ? <Square size={18} aria-hidden="true" /> : <Mic size={21} aria-hidden="true" />}
+              </button>
+            )}
           </Composer>
               )}
             />
@@ -8783,7 +8830,7 @@ export default function App() {
                   />
             <aside className="wa-details-page" aria-label="Chat details">
               <div className="wa-details-topbar">
-                <button type="button" className="wa-details-back" onClick={() => setShowChatDetails(false)} title="Back to chat">← Back</button>
+                <button type="button" className="wa-details-back" onClick={() => setShowChatDetails(false)} title="Back to chat"><ArrowLeft size={20} aria-hidden="true" /> Back</button>
                 <strong>Chat details</strong>
               </div>
               <section className="wa-details-hero">
@@ -8793,12 +8840,12 @@ export default function App() {
               </section>
 
               <section className="wa-details-actions">
-                <button type="button" onClick={startCall}><span className="wa-voice-call-icon" aria-hidden="true">📞︎</span> Audio call</button>
-                <button type="button" onClick={startVideoCall}>📹 Video call</button>
-                <button type="button" onClick={() => setShowMessageSearch(true)}>🔍 Search</button>
-                <button type="button" onClick={openScheduleMessageDialog}>🕒 Schedule</button>
-                <button type="button" onClick={() => exportChat("txt")}>⬇ Export TXT</button>
-                <button type="button" onClick={() => exportChat("json")}>⬇ Export JSON</button>
+                <button type="button" onClick={startCall}><Phone size={18} aria-hidden="true" /> Audio call</button>
+                <button type="button" onClick={startVideoCall}><Video size={18} aria-hidden="true" /> Video call</button>
+                <button type="button" onClick={() => setShowMessageSearch(true)}><Search size={18} aria-hidden="true" /> Search</button>
+                <button type="button" onClick={openScheduleMessageDialog}><Clock size={18} aria-hidden="true" /> Schedule</button>
+                <button type="button" onClick={() => exportChat("txt")}><Download size={18} aria-hidden="true" /> Export TXT</button>
+                <button type="button" onClick={() => exportChat("json")}><Download size={18} aria-hidden="true" /> Export JSON</button>
                 <button type="button" onClick={() => clearChatHistory()}>Clear history</button>
               </section>
 
@@ -8806,8 +8853,8 @@ export default function App() {
                 <section className="wa-details-card wa-contact-management-card">
                   <div className="wa-details-card-title">Contact</div>
                   <div className="wa-contact-detail-actions">
-                    <button type="button" disabled={contactManageBusyId === activeDirectContactId} onClick={() => updateContactPreference(activeDirectContactId, { saved: !activeDirectContactSaved })}>{activeDirectContactSaved ? "✓ Saved contact" : "+ Save contact"}</button>
-                    <button type="button" disabled={contactManageBusyId === activeDirectContactId} onClick={() => updateContactPreference(activeDirectContactId, { favorite: !activeDirectContactFavorite })}>{activeDirectContactFavorite ? "★ Favourite" : "☆ Add favourite"}</button>
+                    <button type="button" disabled={contactManageBusyId === activeDirectContactId} onClick={() => updateContactPreference(activeDirectContactId, { saved: !activeDirectContactSaved })}>{activeDirectContactSaved ? <><Check size={18} aria-hidden="true" /> Saved contact</> : "Save contact"}</button>
+                    <button type="button" disabled={contactManageBusyId === activeDirectContactId} onClick={() => updateContactPreference(activeDirectContactId, { favorite: !activeDirectContactFavorite })}><Star size={18} fill={activeDirectContactFavorite ? "currentColor" : "none"} aria-hidden="true" /> {activeDirectContactFavorite ? "Favourite" : "Add favourite"}</button>
                     <button type="button" className={activeDirectContactBlocked ? "" : "danger"} disabled={contactManageBusyId === activeDirectContactId} onClick={() => setContactBlocked(activeDirectContactId, !activeDirectContactBlocked)}>{activeDirectContactBlocked ? "Unblock contact" : "Block contact"}</button>
                   </div>
                   {activeDirectContactBlocked ? <div className="wa-contact-blocked-banner">This contact is blocked. Direct messages, files and calls are disabled until you unblock them.</div> : null}
@@ -8878,7 +8925,7 @@ export default function App() {
 
               <section className="wa-details-card">
                 <div className="wa-details-card-title">Starred messages in this chat</div>
-                <div className="wa-empty">⭐ {activeStarredCount} starred message{activeStarredCount === 1 ? "" : "s"}</div>
+                <div className="wa-empty"><Star size={14} aria-hidden="true" /> {activeStarredCount} starred message{activeStarredCount === 1 ? "" : "s"}</div>
               </section>
 
               <section className="wa-details-card wa-shared-content-card">
@@ -8921,7 +8968,7 @@ export default function App() {
                           {isImageAttachment(message) ? (
                             <img src={href} alt={message.fileName || "Shared image"} loading="lazy" />
                           ) : (
-                            <div className="wa-shared-video-placeholder"><span>▶</span><small>{message.fileName || "Video"}</small></div>
+                            <div className="wa-shared-video-placeholder"><span><Play size={18} aria-hidden="true" /></span><small>{message.fileName || "Video"}</small></div>
                           )}
                           <div className="wa-shared-media-meta">{formatSharedItemDate(message.createdAt)}</div>
                         </a>
@@ -8935,9 +8982,9 @@ export default function App() {
                       try { host = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
                       return (
                         <a key={item.id} href={item.url} target="_blank" rel="noreferrer" className="wa-shared-row wa-shared-link-row">
-                          <span className="wa-shared-icon">🔗</span>
+                          <span className="wa-shared-icon"><Link size={18} /></span>
                           <span className="wa-shared-copy"><strong>{host}</strong><small>{item.url}</small><em>{item.sender} · {formatSharedItemDate(item.createdAt)}</em></span>
-                          <span className="wa-shared-open">↗</span>
+                          <span className="wa-shared-open"><ArrowUpRight size={16} aria-hidden="true" /></span>
                         </a>
                       );
                     })}
@@ -8946,13 +8993,13 @@ export default function App() {
                   <div className="wa-shared-list">
                     {activeSharedContentItems.map((message) => (
                       <a key={message._id} href={resolveMediaUrl(message.fileUrl)} target="_blank" rel="noreferrer" className="wa-shared-row">
-                        <span className="wa-shared-icon">{sharedContentTab === "voice" ? "🎤" : isPdfAttachment(message) ? "PDF" : "📄"}</span>
+                        <span className="wa-shared-icon">{sharedContentTab === "voice" ? <Mic size={18} /> : isPdfAttachment(message) ? "PDF" : <FileText size={18} />}</span>
                         <span className="wa-shared-copy">
                           <strong>{message.fileName || (sharedContentTab === "voice" ? "Voice note" : "Document")}</strong>
                           <small>{sharedContentTab === "voice" ? "Voice note" : getFileKindLabel(message)}</small>
                           <em>{message.sender || "User"} · {formatSharedItemDate(message.createdAt)}</em>
                         </span>
-                        <span className="wa-shared-open">↗</span>
+                        <span className="wa-shared-open"><ArrowUpRight size={16} aria-hidden="true" /></span>
                       </a>
                     ))}
                   </div>
@@ -9021,40 +9068,27 @@ export default function App() {
                   <img src="/icons/icon-192.png" alt="Int-Messager" className="wa-welcome-logo" />
                   <h1>Int-Messager</h1>
                   <p className="wa-welcome-tagline">Connecting with love</p>
-                  <div className="wa-welcome-intro">Choose a conversation, reconnect with someone, or open the General group when you are ready.</div>
-
-                  <div className="wa-home-profile">
-                    <Avatar label={profile?.displayName || "Me"} src={profile?.avatarUrl} />
-                    <div className="wa-home-profile-copy">
-                      <div className="wa-home-profile-name">{profile?.displayName || "Your profile"}</div>
-                      <div className="wa-home-profile-status">{profile?.profileStatus || "Available now"}</div>
-                    </div>
-                  </div>
+                  <div className="wa-welcome-intro">Pick a chat on the left, or start something new.</div>
 
                   <div className="wa-home-actions">
                     <button type="button" className="wa-home-action" onClick={() => { setSidebarMode("people"); setShowSidebar(true); }}>
-                      <span className="wa-home-action-icon">✚</span>
+                      <span className="wa-home-action-icon"><SquarePen size={21} aria-hidden="true" /></span>
                       New chat
                     </button>
                     <button type="button" className="wa-home-action" onClick={() => { setNewGroupName(""); setNewGroupMemberIds([]); setShowCreateGroup(true); }}>
-                      <span className="wa-home-action-icon">👥</span>
+                      <span className="wa-home-action-icon"><UsersRound size={21} aria-hidden="true" /></span>
                       New group
                     </button>
-                    <button type="button" className="wa-home-action wa-home-action-saved" onClick={() => {
+                    <button type="button" className="wa-home-action" onClick={() => {
                       const savedRoom = roomsSorted.find((room) => room.isSaved);
                       if (savedRoom) openHomeRoom(savedRoom.slug);
                     }}>
-                      <span>⭐</span>
-                      <strong>Saved Messages</strong>
-                      <small>Keep notes, links and files for yourself</small>
+                      <span className="wa-home-action-icon"><Bookmark size={21} aria-hidden="true" /></span>
+                      Saved Messages
                     </button>
                     <button type="button" className="wa-home-action" onClick={() => openHomeRoom("general")}>
-                      <span className="wa-home-action-icon">💬</span>
+                      <span className="wa-home-action-icon"><MessageCircle size={21} aria-hidden="true" /></span>
                       Open General
-                    </button>
-                    <button type="button" className="wa-home-action" onClick={() => { setSidebarMode("chats"); setShowSidebar(true); }}>
-                      <span className="wa-home-action-icon">🔍</span>
-                      Find a chat
                     </button>
                   </div>
                 </section>
@@ -9080,23 +9114,6 @@ export default function App() {
                       </div>
                     </section>
                   ) : null}
-
-                  <section className="wa-home-section wa-home-section-recent">
-                    <div className="wa-home-section-title"><span>Recent chats</span></div>
-                    {recentRooms.length ? (
-                      <div className="wa-home-room-list">
-                        {recentRooms.map((room) => (
-                          <button key={room.slug} type="button" className="wa-home-room" onClick={() => openHomeRoom(room.slug)}>
-                            <Avatar label={getRoomDisplayName(room, profile?.displayName, currentProfileId, profiles)} src={getRoomAvatarSrc(room)} />
-                            <div className="wa-home-room-copy">
-                              <div className="wa-home-room-name">{getRoomDisplayName(room, profile?.displayName, currentProfileId, profiles)}</div>
-                              <div className="wa-home-room-preview">{room.lastMessageText || (room.slug === "general" ? "Public room" : "New conversation")}</div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    ) : <div className="wa-home-empty">Your recent conversations will appear here.</div>}
-                  </section>
                 </section>
               </div>
             </main>
@@ -9328,8 +9345,8 @@ export default function App() {
         <div
           className="wa-chat-emoji-picker"
           style={{
-            left: Math.max(12, chatEmojiPicker.x - 20),
-            top: Math.max(12, chatEmojiPicker.y - 70),
+            left: Math.max(12, Math.min(chatEmojiPicker.x - 20, window.innerWidth - 372)),
+            bottom: Math.max(12, window.innerHeight - chatEmojiPicker.y),
           }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -9365,11 +9382,11 @@ export default function App() {
             </div>
             <div className="wa-incoming-actions">
               <button type="button" className="wa-incoming-action decline" onClick={declineIncomingCall}>
-                <span aria-hidden="true">✕</span>
+                <span aria-hidden="true"><X size={24} /></span>
                 <small>Decline</small>
               </button>
               <button type="button" className="wa-incoming-action accept" onClick={() => joinCall(incomingCall.roomSlug)}>
-                <span aria-hidden="true">📞︎</span>
+                <span aria-hidden="true"><Phone size={24} /></span>
                 <small>Answer</small>
               </button>
             </div>
@@ -9430,21 +9447,21 @@ export default function App() {
 
             <div className="wa-call-floating-controls" onPointerDown={(event) => event.stopPropagation()}>
               <button type="button" className={`wa-call-icon-btn ${isMuted ? "is-active" : ""}`} onClick={toggleMute} title={isMuted ? "Unmute" : "Mute"} aria-label={isMuted ? "Unmute" : "Mute"}>
-                {isMuted ? "🔇" : "🎤"}
+                {isMuted ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
               </button>
               <button type="button" className={`wa-call-icon-btn ${!isVideoEnabled ? "is-active" : ""}`} onClick={toggleVideo} title={isVideoEnabled ? "Stop video" : "Start video"} aria-label={isVideoEnabled ? "Stop video" : "Start video"}>
-                {isVideoEnabled ? "🚫" : "📷"}
+                {isVideoEnabled ? <CameraOff size={20} aria-hidden="true" /> : <Camera size={20} aria-hidden="true" />}
               </button>
               {isVideoEnabled ? (
                 <button type="button" className="wa-call-icon-btn" onClick={switchCamera} title="Switch camera" aria-label="Switch camera">
-                  🔄
+                  <SwitchCamera size={20} aria-hidden="true" />
                 </button>
               ) : null}
               <button type="button" className={`wa-call-icon-btn ${isScreenSharing ? "is-active" : ""}`} onClick={toggleScreenShare} title={isScreenSharing ? "Stop sharing" : "Share screen"} aria-label={isScreenSharing ? "Stop sharing" : "Share screen"}>
-                🖥️
+                <Monitor size={20} aria-hidden="true" />
               </button>
               <button type="button" className="wa-call-icon-btn danger" onClick={leaveCall} title="End call" aria-label="End call">
-                ✕
+                <PhoneOff size={20} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -9478,7 +9495,7 @@ export default function App() {
 
             {!hasVisibleVideo ? (
               <div className="wa-audio-call-fill" aria-hidden="true">
-                <div className="wa-audio-call-pulse"><span className="wa-voice-call-icon" aria-hidden="true">📞︎</span></div>
+                <div className="wa-audio-call-pulse"><Phone size={40} aria-hidden="true" /></div>
               </div>
             ) : null}
 
@@ -9564,25 +9581,25 @@ export default function App() {
             </div>
             <div className="wa-call-actions">
               <button type="button" className="wa-call-btn secondary" onClick={toggleMute} title={isMuted ? "Unmute" : "Mute"} aria-label={isMuted ? "Unmute" : "Mute"}>
-                {isMuted ? "🔇" : "🎤"}
+                {isMuted ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
               </button>
 
               <button type="button" className="wa-call-btn secondary" onClick={toggleVideo} title={isVideoEnabled ? "Stop video" : "Start video"} aria-label={isVideoEnabled ? "Stop video" : "Start video"}>
-                {isVideoEnabled ? "🚫" : "📷"}
+                {isVideoEnabled ? <CameraOff size={20} aria-hidden="true" /> : <Camera size={20} aria-hidden="true" />}
               </button>
 
               {isVideoEnabled ? (
                 <button type="button" className="wa-call-btn secondary" onClick={switchCamera} title="Switch camera" aria-label="Switch camera">
-                  🔄
+                  <SwitchCamera size={20} aria-hidden="true" />
                 </button>
               ) : null}
 
               <button type="button" className="wa-call-btn secondary" onClick={toggleScreenShare} title={isScreenSharing ? "Stop sharing" : "Share screen"} aria-label={isScreenSharing ? "Stop sharing" : "Share screen"}>
-                🖥️
+                <Monitor size={20} aria-hidden="true" />
               </button>
 
               <button type="button" className="wa-call-btn danger" onClick={leaveCall} title="End call" aria-label="End call">
-                ✕
+                <PhoneOff size={20} aria-hidden="true" />
               </button>
             </div>
           </div>

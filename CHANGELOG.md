@@ -1,3 +1,14 @@
+# Changelog — interface refresh
+
+- New blue default look for every screen, in light and dark. The other six themes still work and share the same layout.
+- Chat list shows message times, unread badges and coloured initials.
+- Message time and receipt sit under the bubble, once per run of messages.
+- One line-icon set replaces emoji and text symbols in the interface.
+- Message bar: attach on the left, emoji inside the field, and one button that is a microphone until you type and Send after.
+- The three-dot chat menu now opens on desktop as well as phone.
+- Conversations open at the newest message on the first open too.
+- Styles are in `client/src/styles/refresh-v5.css`, which must stay the last stylesheet.
+
 # Changelog — v4.11.10
 
 ## Chat opening

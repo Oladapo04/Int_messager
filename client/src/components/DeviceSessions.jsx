@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Laptop, Monitor, Smartphone } from "lucide-react";
 import { listSessions, revokeOtherSessions, revokeSession } from "../services/sessionService";
 
 function formatDate(value) {
@@ -15,9 +16,9 @@ function formatDate(value) {
 
 function deviceIcon(item) {
   const source = `${item?.deviceName || ""} ${item?.userAgent || ""}`.toLowerCase();
-  if (/iphone|ipad|android|mobile/.test(source)) return "📱";
-  if (/macintosh|mac os/.test(source)) return "💻";
-  return "🖥️";
+  if (/iphone|ipad|android|mobile/.test(source)) return <Smartphone size={20} />;
+  if (/macintosh|mac os/.test(source)) return <Laptop size={20} />;
+  return <Monitor size={20} />;
 }
 
 function browserLabel(item) {

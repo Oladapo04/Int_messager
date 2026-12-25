@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, ChevronLeft, ChevronRight, Eye, Pencil, X } from "lucide-react";
+import { getAvatarTone, getInitials } from "../../utils/avatar";
 import { apiFetch } from "../../services/api";
 import "../../styles/status-updates-v4111.css";
 import "../../styles/status-quick-composer-v4112.css";
@@ -8,17 +10,10 @@ const STATUS_REFRESH_MS = 30000;
 const STATUS_VIEW_DURATION_MS = 30000;
 
 function StatusAvatar({ name = "User", src = "", unread = false, large = false }) {
-  const initials = String(name || "User")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "U";
-
   return (
     <span className={`wa-status-avatar ${unread ? "has-unread" : ""} ${large ? "large" : ""}`}>
-      <span className="wa-status-avatar-inner">
-        {src ? <img src={src} alt="" /> : <span>{initials}</span>}
+      <span className={`wa-status-avatar-inner ${src ? "" : getAvatarTone(name)}`}>
+        {src ? <img src={src} alt="" /> : <span>{getInitials(name)}</span>}
       </span>
     </span>
   );
@@ -253,10 +248,8 @@ export default function StatusUpdates({ currentProfile }) {
     <>
       <div className="wa-status-heading">
         <div>
-          <div className="wa-section-label">Updates</div>
           <small>Status updates disappear after 24 hours</small>
         </div>
-        <button type="button" className="wa-status-add-btn" onClick={openTextComposer}>✎ New text</button>
       </div>
 
       <input
@@ -284,11 +277,11 @@ export default function StatusUpdates({ currentProfile }) {
         </button>
         <div className="wa-status-quick-actions" aria-label="Create a status update">
           <button type="button" className="wa-status-quick-btn text" onClick={openTextComposer} aria-label="Create text status">
-            <span className="wa-status-quick-icon" aria-hidden="true">✎</span>
+            <span className="wa-status-quick-icon" aria-hidden="true"><Pencil size={18} /></span>
             <span>Text</span>
           </button>
           <button type="button" className="wa-status-quick-btn photo" onClick={() => openPhotoPicker({ reset: true })} aria-label="Create photo status">
-            <span className="wa-status-quick-icon" aria-hidden="true">📷</span>
+            <span className="wa-status-quick-icon" aria-hidden="true"><Camera size={18} /></span>
             <span>Photo</span>
           </button>
         </div>
@@ -325,7 +318,7 @@ export default function StatusUpdates({ currentProfile }) {
                 <strong>{composerMode === "photo" ? "Photo status" : "Text status"}</strong>
                 <small>Visible to mutual saved contacts · disappears after 24 hours</small>
               </div>
-              <button type="button" onClick={closeComposer} disabled={posting} aria-label="Close">×</button>
+              <button type="button" onClick={closeComposer} disabled={posting} aria-label="Close"><X size={20} aria-hidden="true" /></button>
             </div>
 
             {composerMode === "photo" && previewUrl ? (
@@ -337,7 +330,7 @@ export default function StatusUpdates({ currentProfile }) {
 
             {composerMode === "photo" && !previewUrl ? (
               <button type="button" className="wa-status-photo-empty" onClick={() => openPhotoPicker({ reset: false })} disabled={posting}>
-                <span aria-hidden="true">📷</span>
+                <span aria-hidden="true"><Camera size={28} /></span>
                 <strong>Choose a photo</strong>
                 <small>Select an image from this device</small>
               </button>
@@ -360,7 +353,7 @@ export default function StatusUpdates({ currentProfile }) {
                 onClick={composerMode === "photo" ? openTextComposer : () => openPhotoPicker({ reset: true })}
                 disabled={posting}
               >
-                {composerMode === "photo" ? "✎ Switch to text" : "📷 Switch to photo"}
+                {composerMode === "photo" ? "Switch to text" : "Switch to photo"}
               </button>
               <button type="button" className="primary" onClick={postStatus} disabled={posting || (!statusText.trim() && !statusFile)}>{posting ? "Posting…" : "Post status"}</button>
             </div>
@@ -387,7 +380,7 @@ export default function StatusUpdates({ currentProfile }) {
               <small>{relativeTime(activeViewerStatus.createdAt)} · {expiresIn(activeViewerStatus.expiresAt)}</small>
             </div>
             {activeViewerStatus.isMine ? <button type="button" className="wa-status-delete" onClick={() => deleteStatus(activeViewerStatus._id)}>Delete</button> : null}
-            <button type="button" className="wa-status-close" onClick={closeViewer} aria-label="Close">×</button>
+            <button type="button" className="wa-status-close" onClick={closeViewer} aria-label="Close"><X size={20} aria-hidden="true" /></button>
           </div>
 
           <div className={`wa-status-viewer-content ${activeViewerStatus.type === "text" ? "text-only" : "image-status"}`}>
@@ -395,10 +388,10 @@ export default function StatusUpdates({ currentProfile }) {
             {activeViewerStatus.text ? <div className="wa-status-viewer-text">{activeViewerStatus.text}</div> : null}
           </div>
 
-          {activeViewerStatus.isMine ? <div className="wa-status-view-count">👁 {Number(activeViewerStatus.viewCount || 0)} view{Number(activeViewerStatus.viewCount || 0) === 1 ? "" : "s"}</div> : null}
+          {activeViewerStatus.isMine ? <div className="wa-status-view-count"><Eye size={16} aria-hidden="true" /> {Number(activeViewerStatus.viewCount || 0)} view{Number(activeViewerStatus.viewCount || 0) === 1 ? "" : "s"}</div> : null}
 
-          <button type="button" className="wa-status-nav prev" disabled={viewerIndex <= 0} onClick={() => setViewerIndex((index) => Math.max(0, index - 1))} aria-label="Previous status">‹</button>
-          <button type="button" className="wa-status-nav next" disabled={viewerIndex >= viewerItems.length - 1} onClick={() => setViewerIndex((index) => Math.min(viewerItems.length - 1, index + 1))} aria-label="Next status">›</button>
+          <button type="button" className="wa-status-nav prev" disabled={viewerIndex <= 0} onClick={() => setViewerIndex((index) => Math.max(0, index - 1))} aria-label="Previous status"><ChevronLeft size={26} aria-hidden="true" /></button>
+          <button type="button" className="wa-status-nav next" disabled={viewerIndex >= viewerItems.length - 1} onClick={() => setViewerIndex((index) => Math.min(viewerItems.length - 1, index + 1))} aria-label="Next status"><ChevronRight size={26} aria-hidden="true" /></button>
         </div>
       ) : null}
     </>
