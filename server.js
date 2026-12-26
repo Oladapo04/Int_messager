@@ -5049,6 +5049,12 @@ app.use(express.static(distPath, {
   },
 }));
 
+// A missing app file must be an error. Sending index.html instead makes an app
+// opened before an update try to run a web page as code.
+app.use("/assets", (req, res) => {
+  res.set("Cache-Control", "no-store").sendStatus(404);
+});
+
 app.get(
   /^(?!\/api(?:\/|$)|\/socket\.io(?:\/|$)|\/manifest\.webmanifest$|\/sw\.js$|\/icons(?:\/|$)).*/,
   (req, res) => {

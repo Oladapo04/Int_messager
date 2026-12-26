@@ -36,7 +36,6 @@ Keep global CSS in this order:
    - `mobile-chats-premium-v4111.css`
    - `desktop-premium-v4112.css`
    - `desktop-chat-filters-v4112a.css`
-   - `performance-loading-v4113.css`
 
 ## Retired global dark-mode layers
 
@@ -50,11 +49,6 @@ These are intentionally no longer imported by `App.jsx`:
 
 Do not re-add them. Their responsibilities have been superseded by the current premium theme stack.
 
-## Lazy CSS
+## Component CSS
 
-The Admin Dashboard is already a lazy React chunk. Its two stylesheets now live with `AdminDashboard.jsx`, so they are downloaded only when the dashboard is opened:
-
-- `admin-dashboard-v490.css`
-- `admin-dashboard-v493.css`
-
-This keeps Admin styling out of the initial app CSS bundle.
+The Admin Dashboard and status updates import their own stylesheets. They are part of the main app file, not loaded on demand: separately loaded files went missing for apps left open during a site update, which blanked the page.
