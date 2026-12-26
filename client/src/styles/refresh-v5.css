@@ -970,6 +970,11 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 #root .wa-status-viewer .wa-status-nav:disabled { visibility: hidden !important; }
 #root .wa-status-viewer.is-paused .wa-status-progress-row i { animation-play-state: paused; }
 
+/* Opening a status from a chat, before it loads or when it is gone */
+#root .r-status-unavailable { grid-template-rows: auto minmax(0, 1fr) !important; }
+#root .r-status-unavailable .wa-status-close { justify-self: end; }
+#root .r-status-unavailable p { align-self: center; margin: 0 auto; padding: 0 20px; max-width: 420px; color: #ffffff !important; -webkit-text-fill-color: currentColor !important; font-size: 17px; line-height: 1.45; text-align: center; }
+
 /* Replying to a status */
 #root .r-status-reply { width: min(720px, 100%); margin: 0 auto; }
 #root .r-status-reply-row { display: flex; align-items: center; gap: 8px; }

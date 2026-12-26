@@ -7,6 +7,7 @@
 
 - You can reply while viewing someone's status. The reply arrives in your direct chat with them and shows the status it answers.
 - The status stays on screen while you write.
+- Tapping the status shown on a reply opens that status, and closing it returns you to the chat.
 - Deleting a status also removes it from the replies that quote it.
 
 # Changelog — voice notes

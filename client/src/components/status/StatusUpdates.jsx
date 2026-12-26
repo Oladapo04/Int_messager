@@ -38,7 +38,8 @@ function expiresIn(value) {
   return `Expires in ${hours}h`;
 }
 
-export default function StatusUpdates({ currentProfile }) {
+// With openStatusId it shows only the viewer, on that status, and calls onViewerClose when done.
+export default function StatusUpdates({ currentProfile, openStatusId = "", onViewerClose }) {
   const [statuses, setStatuses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -51,6 +52,7 @@ export default function StatusUpdates({ currentProfile }) {
   const [notice, setNotice] = useState("");
   const [viewerItems, setViewerItems] = useState([]);
   const [viewerIndex, setViewerIndex] = useState(0);
+  const [openState, setOpenState] = useState("loading");
   const [replyText, setReplyText] = useState("");
   const [replyFocused, setReplyFocused] = useState(false);
   const [replySending, setReplySending] = useState(false);
@@ -66,20 +68,54 @@ export default function StatusUpdates({ currentProfile }) {
       if (!response.ok || payload?.success === false) {
         throw new Error(payload?.error || "Failed to load updates");
       }
-      setStatuses(Array.isArray(payload?.data) ? payload.data : []);
+      const loaded = Array.isArray(payload?.data) ? payload.data : [];
+      setStatuses(loaded);
       setError("");
+      return loaded;
     } catch (err) {
       setError(err?.message || "Failed to load updates");
+      return null;
     } finally {
       if (!quiet) setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (openStatusId) return undefined;
     loadStatuses();
     const interval = window.setInterval(() => loadStatuses({ quiet: true }), STATUS_REFRESH_MS);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [openStatusId]);
+
+  useEffect(() => {
+    if (!openStatusId) return undefined;
+    let cancelled = false;
+    setOpenState("loading");
+    loadStatuses().then((loaded) => {
+      if (cancelled) return;
+      if (!loaded) {
+        setOpenState("failed");
+        return;
+      }
+      const target = loaded.find((item) => String(item._id) === String(openStatusId));
+      if (!target) {
+        setOpenState("missing");
+        return;
+      }
+      const items = loaded
+        .filter((item) => String(item.ownerProfileId) === String(target.ownerProfileId))
+        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      setViewerItems(items);
+      setViewerIndex(items.indexOf(target));
+      setOpenState("open");
+    });
+    return () => { cancelled = true; };
+  }, [openStatusId]);
+
+  // The viewer also closes itself, after the last status or when it is deleted.
+  useEffect(() => {
+    if (openStatusId && openState === "open" && !viewerItems.length) onViewerClose?.();
+  }, [openStatusId, openState, viewerItems.length]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -296,6 +332,73 @@ export default function StatusUpdates({ currentProfile }) {
     }
   }
 
+  const viewer = activeViewerStatus ? (
+    <div className={`wa-status-viewer ${viewerPaused ? "is-paused" : ""}`} role="dialog" aria-modal="true" aria-label="Status viewer">
+      <div className="wa-status-progress-row" aria-hidden="true">
+        {viewerItems.map((item, index) => (
+          <span
+            key={item._id}
+            className={index < viewerIndex ? "complete" : index === viewerIndex ? "current" : ""}
+          >
+            {index === viewerIndex ? <i key={activeViewerStatus?._id} /> : null}
+          </span>
+        ))}
+      </div>
+      <div className="wa-status-viewer-head">
+        <StatusAvatar name={activeViewerStatus.owner?.displayName || currentProfile?.displayName || "User"} src={activeViewerStatus.owner?.avatarUrl || currentProfile?.avatarUrl || ""} large />
+        <div>
+          <strong>{activeViewerStatus.isMine ? "My status" : activeViewerStatus.owner?.displayName || "Status"}</strong>
+          <small>{relativeTime(activeViewerStatus.createdAt)} · {expiresIn(activeViewerStatus.expiresAt)}</small>
+        </div>
+        {activeViewerStatus.isMine ? <button type="button" className="wa-status-delete" onClick={() => deleteStatus(activeViewerStatus._id)}>Delete</button> : null}
+        <button type="button" className="wa-status-close" onClick={closeViewer} aria-label="Close"><X size={20} aria-hidden="true" /></button>
+      </div>
+
+      <div className={`wa-status-viewer-content ${activeViewerStatus.type === "text" ? "text-only" : "image-status"}`}>
+        {activeViewerStatus.type === "image" && activeViewerStatus.mediaUrl ? <img src={activeViewerStatus.mediaUrl} alt="Status" /> : null}
+        {activeViewerStatus.text ? <div className="wa-status-viewer-text">{activeViewerStatus.text}</div> : null}
+      </div>
+
+      {activeViewerStatus.isMine ? <div className="wa-status-view-count"><Eye size={16} aria-hidden="true" /> {Number(activeViewerStatus.viewCount || 0)} view{Number(activeViewerStatus.viewCount || 0) === 1 ? "" : "s"}</div> : null}
+
+      {!activeViewerStatus.isMine ? (
+        <form className="r-status-reply" onSubmit={sendReply}>
+          {replyResult ? <div className={`r-status-reply-result ${replyResult.ok ? "" : "failed"}`} role="status">{replyResult.text}</div> : null}
+          <div className="r-status-reply-row">
+            <input
+              name="reply"
+              value={replyText}
+              maxLength={4000}
+              autoComplete="off"
+              enterKeyHint="send"
+              placeholder={`Reply to ${activeViewerStatus.owner?.displayName || "this status"}`}
+              aria-label={`Reply to ${activeViewerStatus.owner?.displayName || "this status"}`}
+              onChange={(event) => { setReplyText(event.target.value); setReplyResult(null); }}
+              onFocus={() => setReplyFocused(true)}
+              onBlur={() => setReplyFocused(false)}
+            />
+            <button type="submit" disabled={!replyText.trim() || replySending} aria-label="Send reply"><ArrowUp size={22} aria-hidden="true" /></button>
+          </div>
+        </form>
+      ) : null}
+
+      <button type="button" className="wa-status-nav prev" disabled={viewerIndex <= 0} onClick={() => setViewerIndex((index) => Math.max(0, index - 1))} aria-label="Previous status"><ChevronLeft size={26} aria-hidden="true" /></button>
+      <button type="button" className="wa-status-nav next" disabled={viewerIndex >= viewerItems.length - 1} onClick={() => setViewerIndex((index) => Math.min(viewerItems.length - 1, index + 1))} aria-label="Next status"><ChevronRight size={26} aria-hidden="true" /></button>
+    </div>
+  ) : null;
+
+  if (openStatusId) {
+    if (viewer || openState === "open") return viewer;
+    return (
+      <div className="wa-status-viewer r-status-unavailable" role="dialog" aria-modal="true" aria-label="Status viewer">
+        <button type="button" className="wa-status-close" onClick={onViewerClose} aria-label="Close"><X size={20} aria-hidden="true" /></button>
+        <p role="status">
+          {openState === "loading" ? "Opening status…" : openState === "failed" ? error : "This status is no longer available. Statuses disappear after 24 hours."}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="wa-status-heading">
@@ -413,60 +516,7 @@ export default function StatusUpdates({ currentProfile }) {
         </div>
       ) : null}
 
-      {activeViewerStatus ? (
-        <div className={`wa-status-viewer ${viewerPaused ? "is-paused" : ""}`} role="dialog" aria-modal="true" aria-label="Status viewer">
-          <div className="wa-status-progress-row" aria-hidden="true">
-            {viewerItems.map((item, index) => (
-              <span
-                key={item._id}
-                className={index < viewerIndex ? "complete" : index === viewerIndex ? "current" : ""}
-              >
-                {index === viewerIndex ? <i key={activeViewerStatus?._id} /> : null}
-              </span>
-            ))}
-          </div>
-          <div className="wa-status-viewer-head">
-            <StatusAvatar name={activeViewerStatus.owner?.displayName || currentProfile?.displayName || "User"} src={activeViewerStatus.owner?.avatarUrl || currentProfile?.avatarUrl || ""} large />
-            <div>
-              <strong>{activeViewerStatus.isMine ? "My status" : activeViewerStatus.owner?.displayName || "Status"}</strong>
-              <small>{relativeTime(activeViewerStatus.createdAt)} · {expiresIn(activeViewerStatus.expiresAt)}</small>
-            </div>
-            {activeViewerStatus.isMine ? <button type="button" className="wa-status-delete" onClick={() => deleteStatus(activeViewerStatus._id)}>Delete</button> : null}
-            <button type="button" className="wa-status-close" onClick={closeViewer} aria-label="Close"><X size={20} aria-hidden="true" /></button>
-          </div>
-
-          <div className={`wa-status-viewer-content ${activeViewerStatus.type === "text" ? "text-only" : "image-status"}`}>
-            {activeViewerStatus.type === "image" && activeViewerStatus.mediaUrl ? <img src={activeViewerStatus.mediaUrl} alt="Status" /> : null}
-            {activeViewerStatus.text ? <div className="wa-status-viewer-text">{activeViewerStatus.text}</div> : null}
-          </div>
-
-          {activeViewerStatus.isMine ? <div className="wa-status-view-count"><Eye size={16} aria-hidden="true" /> {Number(activeViewerStatus.viewCount || 0)} view{Number(activeViewerStatus.viewCount || 0) === 1 ? "" : "s"}</div> : null}
-
-          {!activeViewerStatus.isMine ? (
-            <form className="r-status-reply" onSubmit={sendReply}>
-              {replyResult ? <div className={`r-status-reply-result ${replyResult.ok ? "" : "failed"}`} role="status">{replyResult.text}</div> : null}
-              <div className="r-status-reply-row">
-                <input
-                  name="reply"
-                  value={replyText}
-                  maxLength={4000}
-                  autoComplete="off"
-                  enterKeyHint="send"
-                  placeholder={`Reply to ${activeViewerStatus.owner?.displayName || "this status"}`}
-                  aria-label={`Reply to ${activeViewerStatus.owner?.displayName || "this status"}`}
-                  onChange={(event) => { setReplyText(event.target.value); setReplyResult(null); }}
-                  onFocus={() => setReplyFocused(true)}
-                  onBlur={() => setReplyFocused(false)}
-                />
-                <button type="submit" disabled={!replyText.trim() || replySending} aria-label="Send reply"><ArrowUp size={22} aria-hidden="true" /></button>
-              </div>
-            </form>
-          ) : null}
-
-          <button type="button" className="wa-status-nav prev" disabled={viewerIndex <= 0} onClick={() => setViewerIndex((index) => Math.max(0, index - 1))} aria-label="Previous status"><ChevronLeft size={26} aria-hidden="true" /></button>
-          <button type="button" className="wa-status-nav next" disabled={viewerIndex >= viewerItems.length - 1} onClick={() => setViewerIndex((index) => Math.min(viewerItems.length - 1, index + 1))} aria-label="Next status"><ChevronRight size={26} aria-hidden="true" /></button>
-        </div>
-      ) : null}
+      {viewer}
     </>
   );
 }
