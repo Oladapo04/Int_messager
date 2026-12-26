@@ -628,42 +628,22 @@ function AttachmentPreview({ item, pending = false }) {
   );
 }
 
-function ReactionBar({ reactions = {}, onReact, onShowDetails, currentProfileId }) {
-  const normalized = normalizeReactions(reactions);
-  const entries = Object.entries(normalized).filter(
-    ([, users]) => Array.isArray(users) && users.length
-  );
+function reactionEntries(reactions) {
+  return Object.entries(normalizeReactions(reactions)).filter(([, users]) => Array.isArray(users) && users.length);
+}
 
+function ReactionBadge({ reactions, onShowDetails }) {
+  const entries = reactionEntries(reactions).sort(([, a], [, b]) => b.length - a.length);
   if (!entries.length) return null;
 
+  const total = entries.reduce((sum, [, users]) => sum + users.length, 0);
+  const label = `${total} ${total === 1 ? "reaction" : "reactions"}: ${entries.map(([emoji, users]) => `${emoji} ${users.length}`).join(", ")}. See who reacted`;
+
   return (
-    <div className="wa-reactions-row" aria-label="Message reactions">
-      {entries.map(([emoji, users]) => {
-        const reactedByMe = users.some((id) => String(id) === String(currentProfileId || ""));
-        return (
-          <span key={emoji} className={`wa-reaction-pill ${reactedByMe ? "mine" : ""}`}>
-            <button
-              type="button"
-              className="wa-reaction-emoji-btn"
-              onClick={() => onReact(emoji)}
-              aria-label={`${reactedByMe ? "Remove" : "Add"} ${emoji} reaction`}
-              title={reactedByMe ? "Remove your reaction" : `React ${emoji}`}
-            >
-              <span>{emoji}</span>
-            </button>
-            <button
-              type="button"
-              className="wa-reaction-count-btn"
-              onClick={() => onShowDetails?.(emoji, users)}
-              aria-label={`See ${users.length} ${users.length === 1 ? "reaction" : "reactions"}`}
-              title="See who reacted"
-            >
-              {users.length}
-            </button>
-          </span>
-        );
-      })}
-    </div>
+    <button type="button" className="r-reactions" onClick={onShowDetails} aria-label={label} title="See who reacted">
+      {entries.slice(0, 3).map(([emoji]) => <span key={emoji} aria-hidden="true">{emoji}</span>)}
+      {total > 1 ? <b aria-hidden="true">{total}</b> : null}
+    </button>
   );
 }
 
@@ -3314,7 +3294,6 @@ function MessageBubble({
   onOpenDesktopMenu,
   onStartLongPressReaction,
   onCancelLongPressReaction,
-  onReact,
   onShowReactionDetails,
   onForward,
   onToggleStar,
@@ -3382,13 +3361,6 @@ function MessageBubble({
       ) : (
         <div className={`wa-message-text ${useGroupTextTemplate ? "wa-group-text-body" : ""} ${message.isDeleted ? "deleted" : ""}`}>{message.content}</div>
       )}
-
-      <ReactionBar
-        reactions={message.reactions}
-        currentProfileId={currentProfileId}
-        onReact={(emoji) => onReact(message._id, emoji)}
-        onShowDetails={(emoji, userIds) => onShowReactionDetails?.(message, emoji, userIds)}
-      />
     </>
   );
 
@@ -3400,6 +3372,13 @@ function MessageBubble({
       {message.isEdited ? <span className="wa-edited-label">Edited</span> : null}
       {message.expiresAt ? <span className="wa-expiry-meta" title={new Date(message.expiresAt).toLocaleString()}><Timer size={12} aria-hidden="true" /> {expiryCountdownLabel(message.expiresAt)}</span> : null}
       {mine ? <MessageReceipt status={message.status || "sent"} /> : null}
+    </div>
+  ) : null;
+
+  const foot = showMeta || reactionEntries(message.reactions).length ? (
+    <div className="r-message-foot">
+      {meta}
+      <ReactionBadge reactions={message.reactions} onShowDetails={() => onShowReactionDetails?.(message)} />
     </div>
   ) : null;
 
@@ -3432,7 +3411,7 @@ function MessageBubble({
             {actions}
             <div className={`wa-bubble mine wa-bubble-${message.type || "text"} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
           </div>
-          {meta}
+          {foot}
         </div>
       </div>
     );
@@ -3459,7 +3438,7 @@ function MessageBubble({
             <div className={`wa-bubble wa-bubble-${message.type || "text"} ${useGroupTextTemplate ? "wa-group-text-template" : ""} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
             {actions}
           </div>
-          {meta}
+          {foot}
         </div>
       </div>
     </div>
@@ -7409,14 +7388,15 @@ export default function App() {
     }
   }
 
-  function openReactionDetails(message, emoji, userIds = []) {
-    const uniqueUserIds = [...new Set((userIds || []).map((id) => String(id)).filter(Boolean))];
-    setReactionDetails({
-      messageId: String(message?._id || ""),
-      emoji,
-      userIds: uniqueUserIds,
-      preview: compactDraftPreview(message?.content || message?.fileName || "Message", 64),
-    });
+  // Read from the live list so the sheet updates, and closes when the last reaction goes.
+  const reactionDetailsMessage = reactionDetails
+    ? (messagesByRoom[reactionDetails.roomSlug] || []).find(
+        (item) => String(item._id) === reactionDetails.messageId && reactionEntries(item.reactions).length
+      )
+    : null;
+
+  function openReactionDetails(message) {
+    setReactionDetails({ messageId: String(message._id), roomSlug: message.roomSlug });
   }
 
   function openReactionPicker(message, position) {
@@ -8668,7 +8648,6 @@ export default function App() {
                   onOpenDesktopMenu={openDesktopMessageMenu}
                   onStartLongPressReaction={startLongPressReaction}
                   onCancelLongPressReaction={cancelLongPressReaction}
-                  onReact={reactToMessage}
                   onShowReactionDetails={openReactionDetails}
                   onForward={forwardMessage}
                   onToggleStar={toggleStarMessage}
@@ -9288,7 +9267,7 @@ export default function App() {
         </div>
       ) : null}
 
-      {reactionDetails ? (
+      {reactionDetailsMessage ? (
         <div
           className="wa-reaction-details-backdrop"
           role="presentation"
@@ -9296,47 +9275,30 @@ export default function App() {
             if (event.target === event.currentTarget) setReactionDetails(null);
           }}
         >
-          <section className="wa-reaction-details-sheet" role="dialog" aria-modal="true" aria-label="Reaction details">
+          <section className="wa-reaction-details-sheet" role="dialog" aria-modal="true" aria-label="Reactions">
             <div className="wa-reaction-details-head">
-              <div>
-                <span className="wa-reaction-details-emoji" aria-hidden="true">{reactionDetails.emoji}</span>
-                <div>
-                  <strong>{reactionDetails.userIds.length} {reactionDetails.userIds.length === 1 ? "reaction" : "reactions"}</strong>
-                  <small>{reactionDetails.preview || "Message"}</small>
-                </div>
-              </div>
-              <button type="button" onClick={() => setReactionDetails(null)} aria-label="Close">×</button>
+              <strong>Reactions</strong>
+              <button type="button" onClick={() => setReactionDetails(null)} aria-label="Close"><X size={20} aria-hidden="true" /></button>
             </div>
 
             <div className="wa-reaction-people-list">
-              {reactionDetails.userIds.map((userId) => {
-                const isMe = String(userId) === String(currentProfileId || "");
-                const displayName = isMe ? "You" : getProfileNameById(userId, "User");
-                return (
-                  <div key={userId} className="wa-reaction-person-row">
-                    <Avatar label={displayName} src={getProfileAvatarById(userId)} />
-                    <div>
+              {reactionEntries(reactionDetailsMessage.reactions).flatMap(([emoji, userIds]) =>
+                [...new Set(userIds.map(String))].map((userId) => {
+                  const isMe = userId === String(currentProfileId || "");
+                  const displayName = isMe ? "You" : getProfileNameById(userId, "User");
+                  return (
+                    <div key={`${emoji}-${userId}`} className="wa-reaction-person-row">
+                      <Avatar label={isMe ? profile?.displayName : displayName} src={getProfileAvatarById(userId)} />
                       <strong>{displayName}</strong>
-                      <small>{isMe ? "Your reaction" : `Reacted ${reactionDetails.emoji}`}</small>
+                      {isMe ? (
+                        <button type="button" className="r-reaction-remove" onClick={() => reactToMessage(reactionDetailsMessage._id, emoji)} aria-label={`Remove your ${emoji} reaction`}>Remove</button>
+                      ) : null}
+                      <span className="wa-reaction-person-emoji" aria-hidden="true">{emoji}</span>
                     </div>
-                    <span className="wa-reaction-person-emoji" aria-hidden="true">{reactionDetails.emoji}</span>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
-
-            {reactionDetails.userIds.some((id) => String(id) === String(currentProfileId || "")) ? (
-              <button
-                type="button"
-                className="wa-reaction-remove-mine"
-                onClick={async () => {
-                  await reactToMessage(reactionDetails.messageId, reactionDetails.emoji);
-                  setReactionDetails(null);
-                }}
-              >
-                Remove my reaction
-              </button>
-            ) : null}
           </section>
         </div>
       ) : null}
