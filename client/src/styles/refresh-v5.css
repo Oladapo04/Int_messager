@@ -1020,3 +1020,11 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
   #root .v4-auth-submit { background: #2f6be3 !important; }
   #root :is(.v41-forgot-link, .v41-back-link, .v41-secondary-auth-btn, .v5-windows-download) { color: #8fb5ff !important; }
 }
+
+/* Shown by ErrorBoundary in place of a part of the app that failed. */
+#root .r-failed { box-sizing: border-box; max-width: 420px; margin: auto; padding: 24px 20px; text-align: center; background: var(--r-surface); color: var(--r-text); border-radius: 16px; font: 400 14px/1.5 var(--r-font); }
+#root .r-failed.full-screen { position: fixed; inset: 0; z-index: 10000; max-width: none; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 0; }
+#root .r-failed strong { font-size: 17px; font-weight: 600; }
+#root .r-failed p { margin: 6px 0 16px; color: var(--r-muted); }
+#root .r-failed-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#root .r-failed-actions button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--r-soft); color: var(--r-accent-text); font: 600 14px/1 var(--r-font); cursor: pointer; }

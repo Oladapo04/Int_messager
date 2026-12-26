@@ -35,5 +35,5 @@ if (stillGlobal.length) {
 } else {
   process.stdout.write("\nCSS architecture check: OK\n");
   process.stdout.write("Retired dark-mode layers are gone from App.jsx.\n");
-  process.stdout.write("Admin Dashboard CSS is no longer part of the initial App CSS graph.\n");
+  process.stdout.write("Admin Dashboard CSS is imported by AdminDashboard.jsx, not App.jsx.\n");
 }

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch as authFetch, AUTH_TOKEN_KEY } from "./services/api";
 import { buildRtcConfig, safeSetRemoteDescription, safeRestartIce, replaceOutgoingVideoTrack } from "./call/webrtcUtils";
 import io from "socket.io-client";
@@ -57,39 +57,24 @@ import "./styles/premium-experience-v4110.css";
 import "./styles/mobile-chats-premium-v4111.css";
 import "./styles/desktop-premium-v4112.css";
 import "./styles/desktop-chat-filters-v4112a.css";
-import "./styles/performance-loading-v4113.css";
 
 /* Final semantic colour authority. Keep this as the last global CSS import. */
 import "./styles/theme-authority-v4115.css";
-// Current look. Keep last.
+// Current look. Keep last of the shared styles.
 import "./styles/refresh-v5.css";
-
-
-const AdminDashboard = lazy(() => import("./components/admin/AdminDashboard"));
-const DeviceSessions = lazy(() => import("./components/DeviceSessions"));
-const StatusUpdates = lazy(() => import("./components/status/StatusUpdates"));
-const AttachmentRenderer = lazy(() => import("./components/chat/AttachmentRenderer"));
-const ConversationView = lazy(() => import("./components/chat/ConversationView"));
-const MessageList = lazy(() => import("./components/chat/MessageList"));
-const Composer = lazy(() => import("./components/composer/Composer"));
-
-function FeatureLoader({ label = "Loading…" }) {
-  return (
-    <div className="wa-feature-loader" role="status" aria-live="polite">
-      <span className="wa-feature-loader-spinner" aria-hidden="true" />
-      <span>{label}</span>
-    </div>
-  );
-}
-
-function AttachmentLoader() {
-  return (
-    <div className="wa-attachment-loader" aria-label="Loading attachment">
-      <span className="wa-feature-loader-spinner" aria-hidden="true" />
-      <span>Loading attachment…</span>
-    </div>
-  );
-}
+/*
+ * These are part of the main file on purpose. As separately loaded files, an app
+ * left open during a site update asked for files that no longer existed and went
+ * blank. They come after the shared styles because some bring their own.
+ */
+import ErrorBoundary from "./components/ErrorBoundary";
+import AdminDashboard from "./components/admin/AdminDashboard";
+import DeviceSessions from "./components/DeviceSessions";
+import StatusUpdates from "./components/status/StatusUpdates";
+import AttachmentRenderer from "./components/chat/AttachmentRenderer";
+import ConversationView from "./components/chat/ConversationView";
+import MessageList from "./components/chat/MessageList";
+import Composer from "./components/composer/Composer";
 
 const API_BASE = "";
 // The server decides who this connection belongs to from the sign-in token,
@@ -3454,7 +3439,7 @@ function MessageBubble({
           />
         </div>
       ) : message.type === "file" && !message.isDeleted ? (
-        <Suspense fallback={<AttachmentLoader />}><AttachmentRenderer item={message} resolveMediaUrl={resolveMediaUrl} /></Suspense>
+        <AttachmentRenderer item={message} resolveMediaUrl={resolveMediaUrl} />
       ) : (
         <div className={`wa-message-text ${useGroupTextTemplate ? "wa-group-text-body" : ""} ${message.isDeleted ? "deleted" : ""}`}>{message.content}</div>
       )}
@@ -4429,7 +4414,7 @@ export default function App() {
   const filteredProfiles = useMemo(
     () =>
       profiles.filter((user) =>
-        user.displayName.toLowerCase().includes(chatSearch.toLowerCase())
+        String(user.displayName || "").toLowerCase().includes(chatSearch.toLowerCase())
       ),
     [profiles, chatSearch]
   );
@@ -7754,22 +7739,24 @@ export default function App() {
     );
   }
 
+  function closeAdminDashboard() {
+    setShowAdminDashboard(false);
+    setSidebarMode("settings");
+    setShowSidebar(true);
+  }
+
   return (
     <>
       <StyleTag />
 
       {showAdminDashboard ? (
-        <Suspense fallback={<FeatureLoader label="Loading admin dashboard…" />}>
+        <ErrorBoundary title="The admin dashboard could not be shown" fullScreen onClose={closeAdminDashboard}>
           <AdminDashboard
             open={showAdminDashboard}
             appearance={resolvedAppearance}
-            onClose={() => {
-              setShowAdminDashboard(false);
-              setSidebarMode("settings");
-              setShowSidebar(true);
-            }}
+            onClose={closeAdminDashboard}
           />
-        </Suspense>
+        </ErrorBoundary>
       ) : null}
 
       {showScheduleMessage ? (
@@ -8100,7 +8087,8 @@ export default function App() {
             </div>
           ) : null}
 
-          {sidebarMode === "chats" ? (
+          <ErrorBoundary title="This tab could not be shown" resetKey={sidebarMode}>
+          {() => (sidebarMode === "chats" ? (
             <>
               {!showArchivedChats ? (
                 <div className="wa-premium-chat-filters" role="tablist" aria-label="Filter chats">
@@ -8226,7 +8214,7 @@ export default function App() {
               ) : null}
             </>
           ) : sidebarMode === "updates" ? (
-            <Suspense fallback={<FeatureLoader label="Loading updates…" />}><StatusUpdates currentProfile={profile} /></Suspense>
+            <StatusUpdates currentProfile={profile} />
           ) : sidebarMode === "calls" ? (
             <>
               {groupedCallHistory.length ? groupedCallHistory.map((group) => (
@@ -8320,7 +8308,7 @@ export default function App() {
                 </>
               ) : null}
               <div className="wa-section-label">Security</div>
-              <Suspense fallback={<FeatureLoader label="Loading signed-in devices…" />}><DeviceSessions /></Suspense>
+              <DeviceSessions />
               <div className="wa-section-label">Privacy</div>
               <div className="wa-settings-card wa-privacy-card">
                 <div className="wa-settings-title">Privacy</div>
@@ -8511,7 +8499,8 @@ export default function App() {
               ) : null)}
               {!favoriteProfiles.length && !savedProfiles.length && !otherProfiles.length ? <div className="wa-empty dark wa-new-chat-empty">No matching contacts. Try another name.</div> : null}
             </>
-          )}
+          ))}
+          </ErrorBoundary>
           </div>
         </aside>
 
@@ -8694,8 +8683,8 @@ export default function App() {
           {callError ? <div className="wa-error">{callError}</div> : null}
 
           {activeRoom ? (
-            <Suspense fallback={<FeatureLoader label="Opening conversation…" />}>
-            <>
+            <ErrorBoundary title="This chat could not be shown" resetKey={activeRoomSlug}>
+            {() => (<>
             <ConversationView
               messageArea={(
           <main
@@ -9179,8 +9168,8 @@ export default function App() {
             </aside>
                 </>
               ) : null}
-            </>
-            </Suspense>
+            </>)}
+            </ErrorBoundary>
           ) : (
             <main className="wa-welcome-screen">
               <div className="wa-welcome-content">

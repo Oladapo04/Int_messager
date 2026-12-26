@@ -1,3 +1,8 @@
+# Changelog — blank tabs
+
+- Updates, Settings and chats no longer go blank in an app that was open while the site was updated.
+- If a tab, a chat or the admin dashboard fails, only that part shows a message with "Try again" and "Reload the app". The rest keeps working.
+
 # Changelog — status replies
 
 - You can reply while viewing someone's status. The reply arrives in your direct chat with them and shows the status it answers.
