@@ -3493,11 +3493,16 @@ async function prepareProfileImage(file) {
   }
 }
 
+function signInEndedMessage(reason) {
+  return !reason || reason === "Sign in required" ? "You have been signed out. Please sign in again." : reason;
+}
+
 export default function App() {
   const legacyInstallId = useMemo(() => getOrCreateInstallId(), []);
   const [installId, setInstallId] = useState(() => localStorage.getItem(ACCOUNT_INSTALL_ID_KEY) || legacyInstallId);
   const [authToken, setAuthToken] = useState(() => getAuthToken());
   const [authChecked, setAuthChecked] = useState(false);
+  const [signInNotice, setSignInNotice] = useState("");
 
   const [session, setSession] = useState(null);
   const [pwaInstallPrompt, setPwaInstallPrompt] = useState(null);
@@ -4697,6 +4702,9 @@ export default function App() {
   }
 
   useEffect(() => {
+    let cancelled = false;
+    let retryTimer = null;
+
     async function init() {
       if (!authToken) {
         setSession(null);
@@ -4706,8 +4714,13 @@ export default function App() {
       }
       try {
         const meRes = await authFetch(`${API_BASE}/api/auth/me`);
-        const mePayload = await meRes.json();
-        if (!meRes.ok || !mePayload.success) throw new Error(mePayload.error || "Your session has expired");
+        const mePayload = await meRes.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!meRes.ok || !mePayload.success) {
+          const failure = new Error(mePayload.error || "Your session has expired");
+          failure.refused = meRes.status === 401 || meRes.status === 403;
+          throw failure;
+        }
         const account = mePayload.data.profile;
         localStorage.setItem(ACCOUNT_INSTALL_ID_KEY, account.installId);
         setInstallId(account.installId);
@@ -4716,23 +4729,34 @@ export default function App() {
         setDisplayNameInput(account.displayName || "");
         setProfileStatusInput(account.profileStatus || "Available now");
       } catch (err) {
+        if (cancelled) return;
+        // Only the server can end a sign-in. If it is waking up or out of reach, keep trying.
+        if (!err.refused) {
+          retryTimer = window.setTimeout(init, SOCKET_RETRY_MS);
+          return;
+        }
         removePushSubscription();
         localStorage.removeItem(AUTH_TOKEN_KEY);
         localStorage.removeItem(ACCOUNT_INSTALL_ID_KEY);
         setAuthToken("");
         setSession(null);
         setProfile(null);
-        setError(err.message || "Please sign in again");
-      } finally {
-        setAuthChecked(true);
+        setSignInNotice(signInEndedMessage(err.message));
       }
+      setAuthChecked(true);
     }
     init();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+    };
   }, [authToken]);
 
   function handleAuthenticated(data) {
     localStorage.setItem(AUTH_TOKEN_KEY, data.token);
     localStorage.setItem(ACCOUNT_INSTALL_ID_KEY, data.profile.installId);
+    setSignInNotice("");
     setAuthToken(data.token);
     setInstallId(data.profile.installId);
     setSession(data.profile);
@@ -4781,7 +4805,7 @@ export default function App() {
     const handleConnectError = (err) => {
       if (err?.data?.code === "AUTH_REQUIRED") {
         handleLogout();
-        setError(err.message || "Please sign in again");
+        setSignInNotice(signInEndedMessage(err.message));
         return;
       }
       // Socket.IO retries network failures itself, but not a refusal by the server.
@@ -4812,6 +4836,8 @@ export default function App() {
   }, [isSignedIn, authToken]);
 
   function handleLogout() {
+    setError("");
+    setSignInNotice("");
     removePushSubscription();
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(ACCOUNT_INSTALL_ID_KEY);
@@ -7528,7 +7554,7 @@ export default function App() {
     return (
       <>
         <StyleTag />
-        <AuthScreen onAuthenticated={handleAuthenticated} legacyInstallId={legacyInstallId} />
+        <AuthScreen onAuthenticated={handleAuthenticated} legacyInstallId={legacyInstallId} notice={signInNotice} />
       </>
     );
   }

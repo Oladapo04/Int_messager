@@ -32,6 +32,20 @@ html[data-int-messager-appearance="dark"] {
   --r-danger: #ff8a8e;
 }
 
+/* Error messages */
+#root .wa-error {
+  background: color-mix(in srgb, var(--r-danger) 10%, var(--r-surface)) !important;
+  border: 1px solid color-mix(in srgb, var(--r-danger) 35%, var(--r-surface)) !important;
+  color: var(--r-danger) !important;
+  -webkit-text-fill-color: currentColor !important;
+  font: 600 14px/1.45 var(--r-font) !important;
+}
+
+/* The sign-in page follows the system theme; Version3.css already has the dark colours. */
+@media (prefers-color-scheme: light) {
+  #root .v4-auth-error { background: #fbecec; border-color: #ebb9bb; color: #b3262d; }
+}
+
 /* Avatars */
 #root :is(.wa-avatar, .wa-status-avatar-inner) {
   position: relative !important;

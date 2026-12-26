@@ -14,7 +14,7 @@ function getResetParams() {
   };
 }
 
-export default function AuthScreen({ onAuthenticated, legacyInstallId }) {
+export default function AuthScreen({ onAuthenticated, legacyInstallId, notice = "" }) {
   const resetParams = useMemo(getResetParams, []);
   const [mode, setMode] = useState(resetParams.token ? "reset" : "login");
   const [displayName, setDisplayName] = useState("");
@@ -23,7 +23,7 @@ export default function AuthScreen({ onAuthenticated, legacyInstallId }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [authError, setAuthError] = useState("");
+  const [authError, setAuthError] = useState(notice);
   const [authMessage, setAuthMessage] = useState("");
   const [developmentResetUrl, setDevelopmentResetUrl] = useState("");
 
