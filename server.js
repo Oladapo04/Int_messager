@@ -441,6 +441,18 @@ const messageSchema = new mongoose.Schema(
       fileName: { type: String, default: "" },
     },
 
+    // Set when the message answers a status. Holds its own copy, because the
+    // status itself is removed after 24 hours.
+    statusReply: {
+      statusId: { type: mongoose.Schema.Types.ObjectId, ref: "StatusUpdate", default: null },
+      ownerProfileId: { type: mongoose.Schema.Types.ObjectId, ref: "Profile", default: null },
+      ownerName: { type: String, default: "" },
+      type: { type: String, enum: ["text", "image"], default: "text" },
+      text: { type: String, default: "" },
+      mediaUrl: { type: String, default: "" },
+      isDeleted: { type: Boolean, default: false },
+    },
+
     forwardedFrom: {
       sender: { type: String, default: "" },
       roomSlug: { type: String, default: "" },
@@ -1562,6 +1574,12 @@ function buildChatExportText(room, messages) {
 
     if (message.replyTo?.content || message.replyTo?.fileName) {
       lines.push(`  ↳ Reply to ${message.replyTo.sender || "User"}: ${message.replyTo.fileName || message.replyTo.content}`);
+    }
+
+    if (message.statusReply?.statusId) {
+      const { ownerName, type, text, isDeleted } = message.statusReply;
+      const quoted = isDeleted ? "This status was deleted" : text || (type === "image" ? "Photo" : "");
+      lines.push(`  ↳ Reply to ${ownerName || "User"}'s status: ${quoted}`);
     }
 
     if (message.forwardedFrom?.sender) {
@@ -2904,6 +2922,89 @@ app.post("/api/statuses/:statusId/view", async (req, res) => {
   }
 });
 
+// A reply to a status is a normal direct message that quotes the status.
+app.post("/api/statuses/:statusId/reply", async (req, res) => {
+  try {
+    const currentProfile = await getAuthenticatedProfile(req);
+    if (!currentProfile) return res.status(401).json({ success: false, error: "Please sign in again" });
+    if ((currentProfile.accountStatus || "active") === "suspended") {
+      return res.status(403).json({ success: false, error: "This account is suspended" });
+    }
+    if (!currentProfile.nameLocked || !currentProfile.displayName) {
+      return res.status(403).json({ success: false, error: "You must start a chat session first" });
+    }
+
+    const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+    if (!content) return res.status(400).json({ success: false, error: "Write a reply first" });
+    if (content.length > 4000) {
+      return res.status(400).json({ success: false, error: "Replies are limited to 4,000 characters" });
+    }
+
+    const { statusId } = req.params;
+    const status = mongoose.Types.ObjectId.isValid(statusId) ? await StatusUpdate.findById(statusId) : null;
+    if (!status || new Date(status.expiresAt).getTime() <= Date.now()) {
+      return res.status(404).json({ success: false, error: "Status is no longer available" });
+    }
+    if (idsEqual(status.ownerProfileId, currentProfile._id)) {
+      return res.status(400).json({ success: false, error: "You cannot reply to your own status" });
+    }
+
+    const owner = await Profile.findById(status.ownerProfileId);
+    if (!owner || (owner.accountStatus || "active") === "suspended" || !canViewStatusOwner(currentProfile, owner)) {
+      return res.status(403).json({ success: false, error: "You cannot reply to this status" });
+    }
+
+    const roomSlug = normalizeDirectSlug(currentProfile._id, owner._id);
+    let room = await Room.findOne({ slug: roomSlug });
+    if (!room) {
+      room = await Room.create({
+        name: `${currentProfile.displayName} & ${owner.displayName}`,
+        slug: roomSlug,
+        isDirect: true,
+        participants: [currentProfile._id, owner._id],
+      });
+    }
+
+    const message = await Message.create({
+      roomSlug,
+      sender: currentProfile.displayName,
+      senderProfileId: currentProfile._id,
+      content,
+      type: "text",
+      status: "sent",
+      statusReply: {
+        statusId: status._id,
+        ownerProfileId: owner._id,
+        ownerName: owner.displayName || "",
+        type: status.type,
+        text: status.text,
+        mediaUrl: status.mediaUrl,
+      },
+      expiresAt: disappearingExpiryForRoom(room),
+    });
+
+    await Room.updateOne(
+      { slug: roomSlug },
+      { $set: { lastMessageText: messagePreviewText(message), lastMessageAt: message.createdAt } }
+    );
+    await restoreArchivedRoomForNewMessage(roomSlug, currentProfile._id);
+    const plainMessage = message.toObject({ flattenMaps: true });
+    await emitMessageToRoomParticipants(roomSlug, plainMessage, io);
+    await emitUnreadCountsForRoom(roomSlug, io);
+    io.emit("rooms_updated");
+    res.status(201).json({ success: true, data: plainMessage });
+
+    // The reply is already delivered, so a push problem must not look like a failed send.
+    notifyMessagePush(roomSlug, plainMessage, currentProfile._id).catch((error) => {
+      console.error("status reply push error:", error);
+    });
+    return undefined;
+  } catch (error) {
+    console.error("status reply error:", error);
+    return res.status(500).json({ success: false, error: "Failed to send reply" });
+  }
+});
+
 app.delete("/api/statuses/:statusId", async (req, res) => {
   try {
     const currentProfile = (await getAuthenticatedProfile(req)) || await getProfileByInstallId(getInstallId(req));
@@ -2916,6 +3017,10 @@ app.delete("/api/statuses/:statusId", async (req, res) => {
     }
 
     await StatusUpdate.deleteOne({ _id: status._id });
+    await Message.updateMany(
+      { "statusReply.statusId": status._id },
+      { $set: { "statusReply.isDeleted": true, "statusReply.text": "", "statusReply.mediaUrl": "" } }
+    );
     io.emit("statuses_updated", { ownerProfileId: String(currentProfile._id) });
     return res.json({ success: true });
   } catch (error) {
@@ -3606,6 +3711,7 @@ app.get("/api/rooms/:roomSlug/export", async (req, res) => {
           fileName: message.fileName || "",
           fileUrl: message.fileUrl || "",
           replyTo: message.replyTo || null,
+          statusReply: message.statusReply?.statusId ? message.statusReply : null,
           forwardedFrom: message.forwardedFrom || null,
           pinned: Boolean(message.pinned),
           pinnedAt: message.pinnedAt || null,

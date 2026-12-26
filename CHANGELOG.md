@@ -1,3 +1,9 @@
+# Changelog — status replies
+
+- You can reply while viewing someone's status. The reply arrives in your direct chat with them and shows the status it answers.
+- The status stays on screen while you write.
+- Deleting a status also removes it from the replies that quote it.
+
 # Changelog — voice notes
 
 - Voice notes show their length, count down and move the playhead while playing, including notes already sent.
