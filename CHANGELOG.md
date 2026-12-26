@@ -1,3 +1,8 @@
+# Changelog — voice notes
+
+- Voice notes show their length, count down and move the playhead while playing, including notes already sent.
+- A voice note that cannot be loaded says so.
+
 # Changelog — account recovery
 
 - Emails can be sent through Brevo over HTTPS, which works on Render's free plan.
