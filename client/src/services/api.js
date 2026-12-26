@@ -6,12 +6,25 @@ export function getAuthToken() {
   return localStorage.getItem(AUTH_TOKEN_KEY) || "";
 }
 
+export const SERVER_UNAVAILABLE_MESSAGE = "Can't reach the server right now. Please try again in a moment.";
+
+// While the server restarts, the host answers API calls with an HTML page.
+// Callers expect JSON, so give them the same shape as any other failed request.
+function withoutHtmlPage(response) {
+  if (!/text\/html/i.test(response.headers.get("content-type") || "")) return response;
+  return Response.json({ success: false, error: SERVER_UNAVAILABLE_MESSAGE }, { status: 503 });
+}
+
 export async function apiFetch(input, init = {}) {
   const token = getAuthToken();
   const headers = new Headers(init.headers || {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await window.fetch(input, { ...init, headers });
-  return response;
+  try {
+    return withoutHtmlPage(await window.fetch(input, { ...init, headers }));
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    throw new Error(SERVER_UNAVAILABLE_MESSAGE, { cause: error });
+  }
 }
 
 export async function apiJson(input, init = {}) {

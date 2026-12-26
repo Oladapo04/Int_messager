@@ -3529,6 +3529,7 @@ export default function App() {
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleNotice, setScheduleNotice] = useState("");
   const [error, setError] = useState("");
+  const [reconnecting, setReconnecting] = useState(false);
   const [typingName, setTypingName] = useState("");
   const [recordingName, setRecordingName] = useState("");
   const [replyTo, setReplyTo] = useState(null);
@@ -4914,7 +4915,11 @@ export default function App() {
   useEffect(() => {
     if (!canChat) return;
 
+    let cancelled = false;
+    let retryTimer = null;
+
     async function loadRoomsAndProfiles() {
+      window.clearTimeout(retryTimer);
       try {
         const [roomsRes, profilesRes, unreadRes] = await Promise.all([
           authFetch(`${API_BASE}/api/rooms`, { headers: { "x-install-id": installId } }),
@@ -4922,18 +4927,28 @@ export default function App() {
           authFetch(`${API_BASE}/api/unread-counts`, { headers: { "x-install-id": installId } }),
         ]);
 
+        const failed = [roomsRes, profilesRes, unreadRes].find((res) => !res.ok);
+        if (failed) throw new Error(`Failed to load data (${failed.status})`);
+
         const [roomsPayload, profilesPayload, unreadPayload] = await Promise.all([
           roomsRes.json(),
           profilesRes.json(),
           unreadRes.json(),
         ]);
+        if (cancelled) return;
 
         setRooms(Array.isArray(roomsPayload) ? roomsPayload : []);
         setProfiles(Array.isArray(profilesPayload) ? profilesPayload : []);
         if (unreadPayload && !unreadPayload.success) setUnreadCounts({});
         else setUnreadCounts(unreadPayload || {});
+        setReconnecting(false);
       } catch (err) {
-        setError(err.message || "Failed to load data");
+        if (cancelled) return;
+        // Keep the chats already on screen and try again until the server answers.
+        console.warn("Loading chats failed, retrying:", err);
+        setReconnecting(true);
+        window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(loadRoomsAndProfiles, SOCKET_RETRY_MS);
       }
     }
 
@@ -4960,6 +4975,9 @@ export default function App() {
     socket.on("unread_counts_updated", onUnreadCountsUpdated);
 
     return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+      setReconnecting(false);
       socket.off("rooms_updated", onRoomsUpdated);
       socket.off("profiles_updated", onProfilesUpdated);
       socket.off("presence_updated", onPresenceUpdated);
@@ -8581,6 +8599,7 @@ export default function App() {
             </div>
           ) : null}
 
+          {reconnecting ? <div className="wa-error" role="status">Can't reach the server. Trying again…</div> : null}
           {error ? <div className="wa-error">{error}</div> : null}
           {recordingError ? <div className="wa-error">{recordingError}</div> : null}
           {callError ? <div className="wa-error">{callError}</div> : null}
