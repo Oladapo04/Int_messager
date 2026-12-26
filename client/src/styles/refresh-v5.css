@@ -984,7 +984,8 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 #root .v4-auth-tabs button { min-height: 42px !important; border-radius: 10px !important; box-shadow: none !important; background: transparent !important; color: #566273 !important; -webkit-text-fill-color: currentColor !important; font-weight: 600 !important; }
 #root .v4-auth-tabs button.active { background: #ffffff !important; color: #1a54c8 !important; }
 #root .v4-auth-submit { min-height: 48px !important; border-radius: 12px !important; box-shadow: none !important; background: #1d5fe0 !important; color: #ffffff !important; font-weight: 600 !important; }
-#root :is(.v41-forgot-link, .v41-back-link, .v41-secondary-auth-btn) { color: #1a54c8 !important; -webkit-text-fill-color: currentColor !important; font-weight: 600 !important; }
+#root .v5-windows-download { display: block; margin-top: 18px; text-align: center; font-size: 14px; }
+#root :is(.v41-forgot-link, .v41-back-link, .v41-secondary-auth-btn, .v5-windows-download) { color: #1a54c8 !important; -webkit-text-fill-color: currentColor !important; font-weight: 600 !important; }
 
 @media (prefers-color-scheme: dark) {
   #root .v4-auth-shell { background: #0d1217 !important; }
@@ -998,5 +999,5 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
   #root .v4-auth-tabs button { color: #9ca8b6 !important; }
   #root .v4-auth-tabs button.active { background: #202933 !important; color: #8fb5ff !important; }
   #root .v4-auth-submit { background: #2f6be3 !important; }
-  #root :is(.v41-forgot-link, .v41-back-link, .v41-secondary-auth-btn) { color: #8fb5ff !important; }
+  #root :is(.v41-forgot-link, .v41-back-link, .v41-secondary-auth-btn, .v5-windows-download) { color: #8fb5ff !important; }
 }

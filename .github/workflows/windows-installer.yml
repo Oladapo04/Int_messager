@@ -1,0 +1,73 @@
+name: Windows installer
+
+# Pull requests build and test the installer. Once a change reaches main, the
+# tested installer replaces the one on the "windows-app" release, so the
+# download link never changes:
+# https://github.com/Oladapo04/Int_messager/releases/download/windows-app/Int-Messager-Setup.exe
+
+on:
+  pull_request:
+    paths: &paths
+      - "electron/**"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/test-windows-installer.mjs"
+      - ".github/workflows/windows-installer.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run electron:dist -- --publish never
+      - name: Install, open and uninstall the app
+        run: node scripts/test-windows-installer.mjs release/Int-Messager-Setup.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-installer
+          path: |
+            release/Int-Messager-Setup.exe
+            release/screenshot.png
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: windows-app
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+      - name: Put the installer on the release
+        run: |
+          installer=$(find . -name Int-Messager-Setup.exe)
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" \
+              --title "Int Messager for Windows" \
+              --notes "Download Int-Messager-Setup.exe below and open it to install Int Messager on Windows 10 or 11. This page always has the newest version."
+          fi
+          gh release upload "$TAG" "$installer" --clobber

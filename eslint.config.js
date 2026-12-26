@@ -28,6 +28,7 @@ module.exports = [
       "client/node_modules/**",
       "client/dist/**",
       "dist/**",
+      "release/**",
       "coverage/**",
     ],
   },
@@ -37,6 +38,15 @@ module.exports = [
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "commonjs",
+      globals: { ...globals.node },
+    },
+    rules: safetyRules,
+  },
+  {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
       globals: { ...globals.node },
     },
     rules: safetyRules,

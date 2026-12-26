@@ -7,3 +7,4 @@ build/
 *.log
 *.mp4
 *.exe
+release/
