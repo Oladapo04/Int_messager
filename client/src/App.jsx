@@ -44,6 +44,7 @@ import AuthScreen from "./components/auth/AuthScreen";
 import NavigationRail from "./components/layout/NavigationRail";
 import MessageActions, { DesktopMessageContextMenu, MobileMessageActionSheet } from "./components/chat/MessageActions";
 import { editMessageRequest, deleteMessageRequest } from "./services/messageService";
+import StatusQuote from "./components/chat/StatusQuote";
 /* Current theme stack. Do not re-add v4.9.1 / v4.10.13–16 dark-mode patches. */
 import "./styles/unified-theme-system-v4117.css";
 import "./styles/dark-mode-professional-v4120.css";
@@ -3435,6 +3436,10 @@ function MessageBubble({
         </button>
       ) : null}
 
+      {message.statusReply?.statusId && !message.isDeleted ? (
+        <StatusQuote quote={message.statusReply} currentProfileId={currentProfileId} />
+      ) : null}
+
       {message.type === "audio" && !message.isDeleted ? (
         <div className="wa-audio-wrap">
           <div className="wa-audio-label"><Mic size={14} aria-hidden="true" /> Voice note</div>
@@ -3498,7 +3503,7 @@ function MessageBubble({
         <div className="r-message-stack">
           <div className="r-message-line">
             {actions}
-            <div className={`wa-bubble mine wa-bubble-${message.type || "text"} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
+            <div className={`wa-bubble mine wa-bubble-${message.type || "text"} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId || message.statusReply?.statusId ? "has-reply" : ""}`}>{content}</div>
           </div>
           {meta}
         </div>
@@ -3524,7 +3529,7 @@ function MessageBubble({
 
         <div className="wa-message-content-wrap">
           <div className="r-message-line">
-            <div className={`wa-bubble wa-bubble-${message.type || "text"} ${useGroupTextTemplate ? "wa-group-text-template" : ""} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
+            <div className={`wa-bubble wa-bubble-${message.type || "text"} ${useGroupTextTemplate ? "wa-group-text-template" : ""} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId || message.statusReply?.statusId ? "has-reply" : ""}`}>{content}</div>
             {actions}
           </div>
           {meta}

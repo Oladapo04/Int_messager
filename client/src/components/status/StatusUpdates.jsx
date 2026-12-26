@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, ChevronLeft, ChevronRight, Eye, Pencil, X } from "lucide-react";
+import { ArrowUp, Camera, ChevronLeft, ChevronRight, Eye, Pencil, X } from "lucide-react";
 import { getAvatarTone, getInitials } from "../../utils/avatar";
-import { apiFetch } from "../../services/api";
+import { apiFetch, apiJson } from "../../services/api";
 import "../../styles/status-updates-v4111.css";
 import "../../styles/status-quick-composer-v4112.css";
 import "../../styles/status-autoplay-v4119.css";
@@ -51,7 +51,12 @@ export default function StatusUpdates({ currentProfile }) {
   const [notice, setNotice] = useState("");
   const [viewerItems, setViewerItems] = useState([]);
   const [viewerIndex, setViewerIndex] = useState(0);
+  const [replyText, setReplyText] = useState("");
+  const [replyFocused, setReplyFocused] = useState(false);
+  const [replySending, setReplySending] = useState(false);
+  const [replyResult, setReplyResult] = useState(null);
   const fileInputRef = useRef(null);
+  const viewTimeLeftRef = useRef(STATUS_VIEW_DURATION_MS);
 
   const loadStatuses = async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
@@ -189,6 +194,49 @@ export default function StatusUpdates({ currentProfile }) {
   }
 
   const activeViewerStatus = viewerItems[viewerIndex] || null;
+  const activeStatusIdRef = useRef(null);
+  activeStatusIdRef.current = activeViewerStatus?._id || null;
+  // Writing a reply holds the status on screen.
+  const viewerPaused = replyFocused || replySending || Boolean(replyText.trim());
+
+  useEffect(() => {
+    viewTimeLeftRef.current = STATUS_VIEW_DURATION_MS;
+    setReplyText("");
+    setReplyFocused(false);
+    setReplySending(false);
+    setReplyResult(null);
+  }, [activeViewerStatus?._id]);
+
+  async function sendReply(event) {
+    event.preventDefault();
+    const content = replyText.trim();
+    const statusId = activeViewerStatus?._id;
+    if (!content || !statusId || replySending) return;
+
+    const input = event.currentTarget.elements.reply;
+    setReplySending(true);
+    setReplyResult(null);
+    let result;
+    try {
+      await apiJson(`/api/statuses/${encodeURIComponent(statusId)}/reply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      result = { ok: true, text: "Reply sent" };
+    } catch (err) {
+      result = { ok: false, text: err?.message || "Failed to send reply" };
+    }
+
+    // The viewer may have moved to another status while this was sending.
+    if (activeStatusIdRef.current !== statusId) return;
+    setReplySending(false);
+    setReplyResult(result);
+    if (result.ok) {
+      setReplyText("");
+      input?.blur();
+    }
+  }
 
   useEffect(() => {
     if (!activeViewerStatus || activeViewerStatus.isMine || activeViewerStatus.viewedByMe) return;
@@ -204,8 +252,9 @@ export default function StatusUpdates({ currentProfile }) {
   }, [activeViewerStatus?._id]);
 
   useEffect(() => {
-    if (!activeViewerStatus) return undefined;
+    if (!activeViewerStatus || viewerPaused) return undefined;
 
+    const startedAt = Date.now();
     const timer = window.setTimeout(() => {
       setViewerIndex((currentIndex) => {
         const nextIndex = currentIndex + 1;
@@ -217,10 +266,13 @@ export default function StatusUpdates({ currentProfile }) {
         }, 0);
         return currentIndex;
       });
-    }, STATUS_VIEW_DURATION_MS);
+    }, viewTimeLeftRef.current);
 
-    return () => window.clearTimeout(timer);
-  }, [activeViewerStatus?._id, viewerItems.length]);
+    return () => {
+      window.clearTimeout(timer);
+      viewTimeLeftRef.current = Math.max(0, viewTimeLeftRef.current - (Date.now() - startedAt));
+    };
+  }, [activeViewerStatus?._id, viewerItems.length, viewerPaused]);
 
   async function deleteStatus(statusId) {
     if (!statusId) return;
@@ -362,7 +414,7 @@ export default function StatusUpdates({ currentProfile }) {
       ) : null}
 
       {activeViewerStatus ? (
-        <div className="wa-status-viewer" role="dialog" aria-modal="true" aria-label="Status viewer">
+        <div className={`wa-status-viewer ${viewerPaused ? "is-paused" : ""}`} role="dialog" aria-modal="true" aria-label="Status viewer">
           <div className="wa-status-progress-row" aria-hidden="true">
             {viewerItems.map((item, index) => (
               <span
@@ -389,6 +441,27 @@ export default function StatusUpdates({ currentProfile }) {
           </div>
 
           {activeViewerStatus.isMine ? <div className="wa-status-view-count"><Eye size={16} aria-hidden="true" /> {Number(activeViewerStatus.viewCount || 0)} view{Number(activeViewerStatus.viewCount || 0) === 1 ? "" : "s"}</div> : null}
+
+          {!activeViewerStatus.isMine ? (
+            <form className="r-status-reply" onSubmit={sendReply}>
+              {replyResult ? <div className={`r-status-reply-result ${replyResult.ok ? "" : "failed"}`} role="status">{replyResult.text}</div> : null}
+              <div className="r-status-reply-row">
+                <input
+                  name="reply"
+                  value={replyText}
+                  maxLength={4000}
+                  autoComplete="off"
+                  enterKeyHint="send"
+                  placeholder={`Reply to ${activeViewerStatus.owner?.displayName || "this status"}`}
+                  aria-label={`Reply to ${activeViewerStatus.owner?.displayName || "this status"}`}
+                  onChange={(event) => { setReplyText(event.target.value); setReplyResult(null); }}
+                  onFocus={() => setReplyFocused(true)}
+                  onBlur={() => setReplyFocused(false)}
+                />
+                <button type="submit" disabled={!replyText.trim() || replySending} aria-label="Send reply"><ArrowUp size={22} aria-hidden="true" /></button>
+              </div>
+            </form>
+          ) : null}
 
           <button type="button" className="wa-status-nav prev" disabled={viewerIndex <= 0} onClick={() => setViewerIndex((index) => Math.max(0, index - 1))} aria-label="Previous status"><ChevronLeft size={26} aria-hidden="true" /></button>
           <button type="button" className="wa-status-nav next" disabled={viewerIndex >= viewerItems.length - 1} onClick={() => setViewerIndex((index) => Math.min(viewerItems.length - 1, index + 1))} aria-label="Next status"><ChevronRight size={26} aria-hidden="true" /></button>

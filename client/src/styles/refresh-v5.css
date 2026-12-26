@@ -895,6 +895,12 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 #root .wa-chat-emoji-close { color: var(--r-text) !important; background: var(--r-field) !important; }
 
 #root .wa-app .wa-bubble .wa-reply-card { border-left-color: currentColor !important; }
+#root .wa-app .wa-bubble .r-status-quote { display: flex !important; align-items: center !important; gap: 10px !important; }
+#root .wa-app .r-status-quote-copy { flex: 1 1 auto; min-width: 0; }
+#root .wa-app .r-status-quote-text { display: flex; align-items: center; gap: 5px; min-width: 0; }
+#root .wa-app .r-status-quote-text svg { flex: 0 0 auto; }
+#root .wa-app .r-status-quote-text span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#root .wa-app .r-status-quote > img { flex: 0 0 44px; width: 44px !important; height: 44px !important; margin: 0 !important; border-radius: 6px !important; object-fit: cover !important; }
 
 #root .wa-app .wa-danger-text-btn { min-height: 44px !important; padding: 0 14px !important; border: 0 !important; border-radius: 12px !important; background: var(--r-field) !important; color: var(--r-danger) !important; -webkit-text-fill-color: currentColor !important; font-size: 15px !important; font-weight: 600 !important; text-align: center !important; }
 
@@ -962,6 +968,19 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 #root .wa-status-viewer .wa-status-viewer-head small { color: #c3ccd7 !important; -webkit-text-fill-color: currentColor !important; }
 #root .wa-status-viewer :is(.wa-status-close, .wa-status-nav) { background: rgba(255, 255, 255, .16) !important; color: #ffffff !important; opacity: 1 !important; }
 #root .wa-status-viewer .wa-status-nav:disabled { visibility: hidden !important; }
+#root .wa-status-viewer.is-paused .wa-status-progress-row i { animation-play-state: paused; }
+
+/* Replying to a status */
+#root .r-status-reply { width: min(720px, 100%); margin: 0 auto; }
+#root .r-status-reply-row { display: flex; align-items: center; gap: 8px; }
+#root .r-status-reply-row input { flex: 1; min-width: 0; height: 48px; box-sizing: border-box; margin: 0; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .28) !important; border-radius: 24px !important; box-shadow: none !important; background: rgba(255, 255, 255, .12) !important; color: #ffffff !important; -webkit-text-fill-color: currentColor !important; font: 400 16px/1.3 var(--r-font) !important; }
+#root .r-status-reply-row input::placeholder { color: #c3ccd7 !important; -webkit-text-fill-color: currentColor !important; opacity: 1 !important; }
+#root .wa-app .r-status-reply-row input:focus-visible { border-color: #ffffff !important; outline: 1px solid #ffffff !important; outline-offset: 0 !important; }
+#root:has(.wa-status-viewer) .wa-desktop-resizer { visibility: hidden !important; }
+#root .r-status-reply-row button { flex: 0 0 48px; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #ffffff !important; color: #0d1217 !important; cursor: pointer; }
+#root .r-status-reply-row button:disabled { background: rgba(255, 255, 255, .16) !important; color: #c3ccd7 !important; cursor: default; }
+#root .r-status-reply-result { margin: 0 0 8px; color: #ffffff !important; font-size: 14px; text-align: center; }
+#root .r-status-reply-result.failed { color: #ffb4ab !important; }
 
 /* Flags and call results */
 #root .wa-app .wa-message-flag { -webkit-text-fill-color: currentColor !important; }
