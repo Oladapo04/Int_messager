@@ -6,6 +6,14 @@ import {
   resetPassword,
 } from "../../services/authService";
 
+// Always serves the newest installer; .github/workflows/windows-installer.yml publishes it.
+const WINDOWS_INSTALLER_URL =
+  "https://github.com/Oladapo04/Int_messager/releases/download/windows-app/Int-Messager-Setup.exe";
+
+// True for a Windows browser, false inside the installed Windows app itself.
+const canInstallWindowsApp =
+  /Windows NT/.test(navigator.userAgent) && !window.desktopApp?.isDesktop;
+
 function getResetParams() {
   const params = new URLSearchParams(window.location.search);
   return {
@@ -143,6 +151,7 @@ export default function AuthScreen({ onAuthenticated, legacyInstallId }) {
         </button>
 
         {mode === "forgot" ? <button type="button" className="v41-secondary-auth-btn" onClick={() => changeMode("login")}>Return to sign in</button> : null}
+        {canInstallWindowsApp && mode === "login" ? <a className="v5-windows-download" href={WINDOWS_INSTALLER_URL}>Download the Windows app</a> : null}
       </form>
     </div>
   );

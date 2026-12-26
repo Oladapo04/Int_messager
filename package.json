@@ -1,6 +1,6 @@
 {
   "name": "int-messager-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Int Messager desktop app",
   "private": true,
   "main": "electron/main.js",
@@ -34,8 +34,8 @@
     "@eslint/js": "^10.0.1",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
-    "electron": "^35.0.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.8.0",
     "globals": "^17.9.0",
     "wait-on": "^8.0.2"
@@ -49,7 +49,8 @@
     "files": [
       "electron/**/*",
       "package.json",
-      "!node_modules/**/*"
+      "!node_modules/**/*",
+      "!electron/icon.ico"
     ],
     "extraMetadata": {
       "main": "electron/main.js"
@@ -58,7 +59,8 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "Int-Messager-Setup-${version}.${ext}"
+      "icon": "electron/icon.ico",
+      "artifactName": "Int-Messager-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
