@@ -655,6 +655,47 @@ function ReactionPills({ reactions, currentProfileId, onShowDetails }) {
   );
 }
 
+const measuredAudioDurations = new Map();
+
+// Many recordings are saved without their length, so the browser reports
+// Infinity. Seeking a separate copy to its end makes the browser work it out
+// without disturbing the player. Resolves 0 if the length cannot be found.
+function measureAudioDuration(src) {
+  if (measuredAudioDurations.has(src)) return measuredAudioDurations.get(src);
+
+  const measurement = new Promise((resolve) => {
+    const probe = new Audio();
+    let timer = 0;
+
+    const finish = (seconds) => {
+      window.clearTimeout(timer);
+      probe.onloadedmetadata = null;
+      probe.ondurationchange = null;
+      probe.onerror = null;
+      probe.removeAttribute("src");
+      probe.load();
+      if (!seconds) measuredAudioDurations.delete(src);
+      resolve(seconds);
+    };
+    const checkDuration = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0) finish(probe.duration);
+    };
+
+    timer = window.setTimeout(() => finish(0), 20000);
+    probe.preload = "metadata";
+    probe.muted = true;
+    probe.ondurationchange = checkDuration;
+    probe.onloadedmetadata = () => {
+      if (!Number.isFinite(probe.duration)) probe.currentTime = Number.MAX_SAFE_INTEGER;
+    };
+    probe.onerror = () => finish(0);
+    probe.src = src;
+  });
+
+  measuredAudioDurations.set(src, measurement);
+  return measurement;
+}
+
 function VoiceNotePlayer({
   messageId,
   src,
@@ -669,6 +710,8 @@ function VoiceNotePlayer({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
+  const [needsMeasuring, setNeedsMeasuring] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
@@ -684,7 +727,16 @@ function VoiceNotePlayer({
     const audio = audioRef.current;
     if (!audio) return;
 
-    const handleLoadedMetadata = () => setDuration(audio.duration || 0);
+    const handleDuration = () => {
+      if (Number.isNaN(audio.duration)) return;
+      setLoadFailed(false);
+      if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
+      else setNeedsMeasuring(true);
+    };
+    const handleError = () => {
+      setLoadFailed(true);
+      setIsPlaying(false);
+    };
     const handleTimeUpdate = () => {
       const nextTime = audio.currentTime || 0;
       if (!isDragging) setCurrentTime(nextTime);
@@ -705,20 +757,49 @@ function VoiceNotePlayer({
       setActiveAudioId((current) => (current === messageId ? null : current));
     };
 
-    audio.addEventListener("loadedmetadata", handleLoadedMetadata);
+    // A cached recording can load, or fail, before these listeners exist.
+    if (audio.error) handleError();
+    else if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) handleDuration();
+
+    audio.addEventListener("loadedmetadata", handleDuration);
+    audio.addEventListener("durationchange", handleDuration);
+    audio.addEventListener("error", handleError);
     audio.addEventListener("timeupdate", handleTimeUpdate);
     audio.addEventListener("play", handlePlay);
     audio.addEventListener("pause", handlePause);
     audio.addEventListener("ended", handleEnded);
 
     return () => {
-      audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      audio.removeEventListener("loadedmetadata", handleDuration);
+      audio.removeEventListener("durationchange", handleDuration);
+      audio.removeEventListener("error", handleError);
       audio.removeEventListener("timeupdate", handleTimeUpdate);
       audio.removeEventListener("play", handlePlay);
       audio.removeEventListener("pause", handlePause);
       audio.removeEventListener("ended", handleEnded);
     };
   }, [isDragging, markPlayed, messageId, setActiveAudioId]);
+
+  // Measuring downloads the recording, so wait until the note is on screen.
+  useEffect(() => {
+    const progressEl = progressRef.current;
+    if (!needsMeasuring || duration || !progressEl) return;
+
+    let cancelled = false;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      measureAudioDuration(src).then((seconds) => {
+        if (!cancelled && seconds) setDuration(seconds);
+      });
+    });
+    observer.observe(progressEl);
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [needsMeasuring, duration, src]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -767,6 +848,7 @@ function VoiceNotePlayer({
       }
     } catch (err) {
       console.error("Voice note playback failed", err);
+      if (err?.name === "NotSupportedError") setLoadFailed(true);
     }
   };
 
@@ -837,7 +919,9 @@ function VoiceNotePlayer({
 
         <div className="wa-voice-time-row">
           <span className="wa-voice-time">
-            {hasBeenPlayed ? "✓ " : ""}-{formatPlayerTime(remainingTime)}
+            {loadFailed
+              ? "Can't play this voice note"
+              : `${hasBeenPlayed ? "✓ " : ""}${duration ? `-${formatPlayerTime(remainingTime)}` : formatPlayerTime(currentTime)}`}
           </span>
           <button type="button" className="wa-voice-speed-btn" onClick={cycleSpeed}>
             {playbackRate}x
