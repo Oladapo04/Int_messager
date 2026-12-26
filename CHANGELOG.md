@@ -1,3 +1,10 @@
+# Changelog — account recovery
+
+- Emails can be sent through Brevo over HTTPS, which works on Render's free plan.
+- The owner of the server can get a one-time reset link for an account, with or without an email address, by setting `RECOVER_ACCOUNTS`. See `ACCOUNT_RECOVERY.md`.
+- Reset links use the app's Render address when `APP_BASE_URL` is not set.
+- The server log now says what happened to each reset request.
+
 # Changelog — fixes after the refresh
 
 - Profile photos of any shape stay round everywhere.

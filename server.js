@@ -8,8 +8,8 @@ const multer = require("multer");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
 const notificationService = require("./server/services/notificationService");
+const { recoverAccounts } = require("./server/services/accountRecovery");
 
 const cloudinary = require("cloudinary").v2;
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
@@ -92,14 +92,14 @@ if (!process.env.JWT_SECRET) {
   console.warn("JWT_SECRET is not set. Using a temporary secret, so everyone is signed out when the server restarts.");
 }
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "30d";
-const APP_BASE_URL = String(process.env.APP_BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+// Render provides RENDER_EXTERNAL_URL, so emailed links work there without any setup.
+// The address never comes from the request, because a visitor can forge that.
+const APP_BASE_URL = String(
+  process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`
+).trim().replace(/\/+$/, "");
+// Reset links are only shown on screen when the server runs on a developer's own computer.
+const SHOW_DEVELOPMENT_RESET_LINKS = process.env.NODE_ENV !== "production" && !process.env.RENDER;
 const PASSWORD_RESET_EXPIRES_MINUTES = Math.max(5, Number(process.env.PASSWORD_RESET_EXPIRES_MINUTES || 20));
-const SMTP_HOST = process.env.SMTP_HOST || "";
-const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
-const SMTP_SECURE = String(process.env.SMTP_SECURE || "false").toLowerCase() === "true";
-const SMTP_USER = process.env.SMTP_USER || "";
-const SMTP_PASS = process.env.SMTP_PASS || "";
-const SMTP_FROM = process.env.SMTP_FROM || "Int-Messager <no-reply@int-messager.local>";
 const ADMIN_EMAILS_RAW = process.env.ADMIN_EMAILS || "";
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
@@ -505,6 +505,7 @@ const profileSchema = new mongoose.Schema(
     passwordResetTokenHash: { type: String, default: "", select: false },
     passwordResetExpiresAt: { type: Date, default: null, select: false },
     passwordResetRequestedAt: { type: Date, default: null },
+    passwordResetSource: { type: String, default: "", select: false },
     passwordChangedAt: { type: Date, default: null },
     displayName: { type: String, default: "", trim: true },
     profileStatus: { type: String, default: "Available now", trim: true },
@@ -805,51 +806,16 @@ function hashPasswordResetToken(token) {
   return crypto.createHash("sha256").update(String(token || "")).digest("hex");
 }
 
-function hasUsableSmtpConfiguration() {
-  const host = String(SMTP_HOST || "").trim().toLowerCase();
-  const user = String(SMTP_USER || "").trim().toLowerCase();
-  const pass = String(SMTP_PASS || "").trim();
-  if (!host || !user || !pass) return false;
-  if (host === "smtp.example.com" || host.endsWith(".example.com")) return false;
-  if (user.includes("your-smtp") || user.includes("example.com")) return false;
-  if (pass === "your-smtp-password" || pass.toLowerCase().includes("replace")) return false;
-  return true;
-}
-
-function getMailTransporter() {
-  if (!hasUsableSmtpConfiguration()) return null;
-  return nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: SMTP_PORT,
-    secure: SMTP_SECURE,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
-  });
-}
-
-async function sendPasswordResetEmail(profile, resetUrl) {
-  const transporter = getMailTransporter();
-  const displayName = profile.displayName || "there";
-  const subject = "Reset your Int-Messager password";
-  const text = `Hello ${displayName},\n\nUse this link to reset your Int-Messager password:\n${resetUrl}\n\nThis link expires in ${PASSWORD_RESET_EXPIRES_MINUTES} minutes. If you did not request this, you can ignore this email.`;
-  const html = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a"><h2>Reset your Int-Messager password</h2><p>Hello ${displayName},</p><p>Use the button below to choose a new password.</p><p><a href="${resetUrl}" style="display:inline-block;padding:12px 18px;background:#2563eb;color:#fff;text-decoration:none;border-radius:10px;font-weight:700">Reset password</a></p><p>This link expires in ${PASSWORD_RESET_EXPIRES_MINUTES} minutes.</p><p>If you did not request this, you can ignore this email.</p></div>`;
-  if (!transporter) {
-    console.log("\n[DEV PASSWORD RESET LINK]\n" + resetUrl + "\n");
-    return { delivered: false, developmentPreview: true };
-  }
-  try {
-    await transporter.sendMail({ from: SMTP_FROM, to: profile.email, subject, text, html });
-    return { delivered: true, developmentPreview: false };
-  } catch (error) {
-    if (process.env.NODE_ENV !== "production") {
-      console.warn("SMTP delivery failed; using development reset link instead:", error.message);
-      console.log("\n[DEV PASSWORD RESET LINK]\n" + resetUrl + "\n");
-      return { delivered: false, developmentPreview: true };
-    }
-    throw error;
-  }
+// Stores a new one-time reset token on the account and returns its link.
+async function issuePasswordResetLink(profile, { expiresMinutes = PASSWORD_RESET_EXPIRES_MINUTES, source = "email" } = {}) {
+  const { token, tokenHash } = createPasswordResetToken();
+  profile.passwordResetTokenHash = tokenHash;
+  profile.passwordResetExpiresAt = new Date(Date.now() + expiresMinutes * 60 * 1000);
+  profile.passwordResetRequestedAt = new Date();
+  profile.passwordResetSource = source;
+  await profile.save();
+  const signInName = profile.email || profile.phone || "";
+  return `${APP_BASE_URL}/?resetToken=${encodeURIComponent(token)}&email=${encodeURIComponent(signInName)}`;
 }
 
 function parseDeviceName(req) {
@@ -1739,22 +1705,29 @@ app.post("/api/auth/forgot-password", async (req, res) => {
 
     const email = normalizeEmail(identifier);
     const phone = normalizePhone(identifier);
-    const profile = await Profile.findOne({ $or: [{ email }, { phone }] }).select("+passwordResetTokenHash +passwordResetExpiresAt");
+    const matches = [email ? { email } : null, phone ? { phone } : null].filter(Boolean);
+    const profile = await Profile.findOne({ $or: matches }).select("+passwordResetTokenHash +passwordResetExpiresAt");
 
-    if (!profile || !profile.email) {
+    // The visitor always gets the same answer. The real outcome is only written to the server log.
+    if (!profile) {
+      console.log("Password reset requested: no account matches, so nothing was sent.");
+      return res.json({ success: true, message: genericMessage });
+    }
+    if (!profile.email) {
+      console.log("Password reset requested: the account has no email address, so nothing was sent.");
       return res.json({ success: true, message: genericMessage });
     }
 
-    const { token, tokenHash } = createPasswordResetToken();
-    profile.passwordResetTokenHash = tokenHash;
-    profile.passwordResetExpiresAt = new Date(Date.now() + PASSWORD_RESET_EXPIRES_MINUTES * 60 * 1000);
-    profile.passwordResetRequestedAt = new Date();
-    await profile.save();
+    const resetUrl = await issuePasswordResetLink(profile);
+    // Not awaited: a slow or failing email service must not delay the answer or reveal that the account exists.
+    notificationService.passwordReset(profile, resetUrl, PASSWORD_RESET_EXPIRES_MINUTES)
+      .then(({ delivered }) => {
+        if (delivered) console.log("Password reset requested: the email service accepted the email.");
+      })
+      .catch((error) => console.error("Password reset requested: the email could not be sent:", error.message));
 
-    const resetUrl = `${APP_BASE_URL}/?resetToken=${encodeURIComponent(token)}&email=${encodeURIComponent(profile.email)}`;
-    const delivery = await notificationService.passwordReset(profile, resetUrl, PASSWORD_RESET_EXPIRES_MINUTES);
     const payload = { success: true, message: genericMessage };
-    if (process.env.NODE_ENV !== "production" && delivery.developmentPreview) payload.developmentResetUrl = resetUrl;
+    if (SHOW_DEVELOPMENT_RESET_LINKS && !notificationService.isConfigured()) payload.developmentResetUrl = resetUrl;
     return res.json(payload);
   } catch (error) {
     console.error("auth/forgot-password error:", error);
@@ -2205,13 +2178,11 @@ app.post("/api/admin/users/:profileId/send-password-reset", requireAdmin, async 
       });
     }
 
-    const { token, tokenHash } = createPasswordResetToken();
-    target.passwordResetTokenHash = tokenHash;
-    target.passwordResetExpiresAt = new Date(Date.now() + PASSWORD_RESET_EXPIRES_MINUTES * 60 * 1000);
-    target.passwordResetRequestedAt = new Date();
-    await target.save();
+    if (!notificationService.isConfigured() && !SHOW_DEVELOPMENT_RESET_LINKS) {
+      return res.status(503).json({ success: false, error: "Email is not set up on the server, so a reset link cannot be sent." });
+    }
 
-    const resetUrl = `${APP_BASE_URL}/?resetToken=${encodeURIComponent(token)}&email=${encodeURIComponent(target.email)}`;
+    const resetUrl = await issuePasswordResetLink(target);
     const delivery = await notificationService.passwordReset(target, resetUrl, PASSWORD_RESET_EXPIRES_MINUTES);
 
     const payload = {
@@ -2226,7 +2197,7 @@ app.post("/api/admin/users/:profileId/send-password-reset", requireAdmin, async 
       },
     };
 
-    if (process.env.NODE_ENV !== "production" && delivery?.developmentPreview) {
+    if (SHOW_DEVELOPMENT_RESET_LINKS && delivery?.developmentPreview) {
       payload.data.developmentResetUrl = resetUrl;
     }
 
@@ -5003,6 +4974,9 @@ app.get(
 
     server.listen(PORT, "0.0.0.0", () => {
       console.log(`Server running on http://localhost:${PORT}`);
+      console.log(notificationService.describeSetup());
+      recoverAccounts({ requested: process.env.RECOVER_ACCOUNTS, Profile, issuePasswordResetLink })
+        .catch((error) => console.error("Account recovery failed:", error.message));
     });
   } catch (error) {
     console.error("Startup error:", error);
