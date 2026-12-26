@@ -632,18 +632,26 @@ function reactionEntries(reactions) {
   return Object.entries(normalizeReactions(reactions)).filter(([, users]) => Array.isArray(users) && users.length);
 }
 
-function ReactionBadge({ reactions, onShowDetails }) {
-  const entries = reactionEntries(reactions).sort(([, a], [, b]) => b.length - a.length);
-  if (!entries.length) return null;
-
-  const total = entries.reduce((sum, [, users]) => sum + users.length, 0);
-  const label = `${total} ${total === 1 ? "reaction" : "reactions"}: ${entries.map(([emoji, users]) => `${emoji} ${users.length}`).join(", ")}. See who reacted`;
-
+function ReactionPills({ reactions, currentProfileId, onShowDetails }) {
   return (
-    <button type="button" className="r-reactions" onClick={onShowDetails} aria-label={label} title="See who reacted">
-      {entries.slice(0, 3).map(([emoji]) => <span key={emoji} aria-hidden="true">{emoji}</span>)}
-      {total > 1 ? <b aria-hidden="true">{total}</b> : null}
-    </button>
+    <div className="r-reactions">
+      {reactionEntries(reactions).map(([emoji, users]) => {
+        const reactedByMe = users.some((id) => String(id) === String(currentProfileId || ""));
+        return (
+          <button
+            key={emoji}
+            type="button"
+            className={`r-reaction ${reactedByMe ? "chosen" : ""}`}
+            onClick={onShowDetails}
+            aria-label={`${emoji} ${users.length}${reactedByMe ? ", including you" : ""}. See who reacted`}
+            title="See who reacted"
+          >
+            <span aria-hidden="true">{emoji}</span>
+            {users.length > 1 ? <b aria-hidden="true">{users.length}</b> : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -3361,6 +3369,10 @@ function MessageBubble({
       ) : (
         <div className={`wa-message-text ${useGroupTextTemplate ? "wa-group-text-body" : ""} ${message.isDeleted ? "deleted" : ""}`}>{message.content}</div>
       )}
+
+      {reactionEntries(message.reactions).length ? (
+        <ReactionPills reactions={message.reactions} currentProfileId={currentProfileId} onShowDetails={() => onShowReactionDetails?.(message)} />
+      ) : null}
     </>
   );
 
@@ -3372,13 +3384,6 @@ function MessageBubble({
       {message.isEdited ? <span className="wa-edited-label">Edited</span> : null}
       {message.expiresAt ? <span className="wa-expiry-meta" title={new Date(message.expiresAt).toLocaleString()}><Timer size={12} aria-hidden="true" /> {expiryCountdownLabel(message.expiresAt)}</span> : null}
       {mine ? <MessageReceipt status={message.status || "sent"} /> : null}
-    </div>
-  ) : null;
-
-  const foot = showMeta || reactionEntries(message.reactions).length ? (
-    <div className="r-message-foot">
-      {meta}
-      <ReactionBadge reactions={message.reactions} onShowDetails={() => onShowReactionDetails?.(message)} />
     </div>
   ) : null;
 
@@ -3411,7 +3416,7 @@ function MessageBubble({
             {actions}
             <div className={`wa-bubble mine wa-bubble-${message.type || "text"} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
           </div>
-          {foot}
+          {meta}
         </div>
       </div>
     );
@@ -3438,7 +3443,7 @@ function MessageBubble({
             <div className={`wa-bubble wa-bubble-${message.type || "text"} ${useGroupTextTemplate ? "wa-group-text-template" : ""} ${isSequenceStart ? "sequence-start" : "sequence-middle"} ${isSequenceEnd ? "sequence-end" : ""} ${message.replyTo?.messageId ? "has-reply" : ""}`}>{content}</div>
             {actions}
           </div>
-          {foot}
+          {meta}
         </div>
       </div>
     </div>
@@ -3709,6 +3714,8 @@ export default function App() {
       "--r-incoming": activeAppTheme.incoming,
       "--r-outgoing": activeAppTheme.outgoing,
       "--r-outgoing-text": activeAppTheme.outgoingText || activeAppTheme.text,
+      "--r-own-reaction": activeAppTheme.outgoingText || activeAppTheme.accent,
+      "--r-on-own-reaction": activeAppTheme.outgoingText ? activeAppTheme.outgoing : readableTextOn(activeAppTheme.accent),
       "--r-text": activeAppTheme.text,
       "--r-muted": resolvedAppearance === "light" ? `color-mix(in srgb, ${activeAppTheme.muted} 80%, ${activeAppTheme.text})` : activeAppTheme.muted,
       "--r-line": activeAppTheme.border,

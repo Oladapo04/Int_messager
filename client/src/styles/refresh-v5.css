@@ -16,6 +16,8 @@
   --r-line: #e2e7ee;
   --r-accent: #1d5fe0;
   --r-on-accent: #ffffff;
+  --r-own-reaction: #ffffff;
+  --r-on-own-reaction: #1d5fe0;
   --r-accent-text: #1a54c8;
   --r-soft: color-mix(in srgb, var(--r-accent) 12%, var(--r-surface));
   --r-hover: color-mix(in srgb, var(--r-text) 5%, var(--r-surface));
@@ -478,28 +480,32 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 }
 @media (hover: none) { #root .wa-app .v480-message-actions { display: none !important; } }
 #root .wa-app .wa-message-flag { display: inline-flex !important; align-items: center !important; gap: 4px !important; color: inherit !important; background: transparent !important; }
-/* One badge per message, on the line under the bubble next to the time. */
-#root .r-message-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 2px 0; }
-#root .wa-message-row.mine .r-message-foot { flex-direction: row-reverse; }
-#root .wa-app .wa-message-row .r-message-foot .wa-meta { margin: 0 !important; }
-#root .wa-app .r-reactions {
-  position: relative;
+/* Reactions sit inside the bubble, as in Telegram Desktop. Your own is filled. */
+#root .r-reactions { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; margin: 6px -3px 0; }
+#root .r-reaction {
+  --pill: var(--r-accent);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  box-sizing: border-box;
   height: 26px;
+  min-width: 34px;
   margin: 0;
   padding: 0 8px;
-  border: 1px solid var(--r-line);
+  border: 0;
   border-radius: 13px;
-  background: var(--r-surface);
-  color: var(--r-text);
-  font: 400 15px/1 var(--r-font);
+  background: color-mix(in srgb, var(--pill) 12%, transparent);
+  color: var(--r-accent-text) !important;
+  font: 400 16px/1 var(--r-font);
   cursor: pointer;
 }
-#root .wa-app .r-reactions::after { content: ""; position: absolute; inset: -9px -4px; }
-#root .wa-app .r-reactions:hover { background: var(--r-hover); }
-#root .wa-app .r-reactions b { margin-left: 1px; color: var(--r-muted); font-size: 13px; font-weight: 500; }
+#root .r-reaction:hover { background: color-mix(in srgb, var(--pill) 20%, transparent); }
+#root .r-reaction b { font-size: 13px; font-weight: 600; }
+#root .r-reaction.chosen { background: var(--r-accent); color: var(--r-on-accent) !important; }
+#root .wa-bubble.mine .r-reaction { --pill: var(--r-outgoing-text); color: inherit !important; }
+#root .wa-bubble.mine .r-reaction.chosen { background: var(--r-own-reaction); color: var(--r-on-own-reaction) !important; }
+#root .wa-app .wa-bubble:has(.wa7-media-card) .r-reactions { margin: 4px 8px 6px; }
 #root .wa-reaction-details-head { border-color: var(--r-line) !important; }
 #root .wa-reaction-details-head strong { font-size: 18px; font-weight: 600; }
 #root .wa-reaction-details-head > button { display: grid; place-items: center; }
