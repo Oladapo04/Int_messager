@@ -2,6 +2,7 @@
 
 - Profile photos of any shape stay round everywhere.
 - Files, PDFs, photos, sound files and voice notes share one style, are readable in your own bubbles, and no longer spill out of the bubble on phones.
+- Reactions are small badges on the bubble's bottom edge instead of a full row.
 
 # Changelog — interface refresh
 

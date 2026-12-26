@@ -459,7 +459,7 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 }
 #root .wa-app .wa-message-row .wa-meta span { text-transform: none !important; letter-spacing: 0 !important; display: inline-flex !important; align-items: center !important; gap: 3px !important; color: inherit !important; -webkit-text-fill-color: currentColor !important; font-size: 12px !important; background: transparent !important; }
 #root .wa-app .wa-message-row .wa-meta .wa-receipt-seen { color: var(--r-accent-text) !important; }
-#root .wa-app .wa-message-row:has(.wa-reactions-row) { margin-bottom: 14px !important; }
+#root .wa-app .wa-message-row:has(.wa-reactions-row) { margin-bottom: 18px !important; }
 #root .wa-app .v480-message-actions { flex: none !important; position: static !important; margin: 0 !important; opacity: 0 !important; }
 #root .wa-app .wa-message-row:hover .v480-message-actions,
 #root .wa-app .v480-message-actions:focus-within { opacity: 1 !important; pointer-events: auto !important; }
@@ -479,7 +479,57 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 }
 @media (hover: none) { #root .wa-app .v480-message-actions { display: none !important; } }
 #root .wa-app .wa-message-flag { display: inline-flex !important; align-items: center !important; gap: 4px !important; color: inherit !important; background: transparent !important; }
-#root .wa-app .wa-reaction-pill { background: var(--r-surface) !important; border: 1px solid var(--r-line) !important; color: var(--r-text) !important; box-shadow: none !important; }
+/* Reactions hang off the bottom edge of the bubble. The row stays in the
+   layout, so many reactions widen or wrap instead of spilling out. */
+#root .wa-app .wa-reactions-row {
+  position: relative !important;
+  z-index: 1;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 4px !important;
+  width: auto !important;
+  margin: 4px 0 -21px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+#root .wa-app .wa-bubble.mine .wa-reactions-row { justify-content: flex-end !important; }
+#root .wa-app .wa-bubble:has(.wa7-media-card) .wa-reactions-row { margin: 0 6px -16px !important; }
+#root .wa-app .wa-reaction-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0 !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 26px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 1px solid var(--r-line) !important;
+  border-radius: 13px !important;
+  background: var(--r-surface) !important;
+  color: var(--r-text) !important;
+  box-shadow: none !important;
+}
+#root .wa-app .wa-reaction-pill.mine { border-color: var(--r-accent) !important; background: var(--r-soft) !important; }
+#root .wa-app .wa-reaction-pill button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 24px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: inherit !important;
+  line-height: 1 !important;
+}
+#root .wa-app .wa-reaction-pill .wa-reaction-emoji-btn { padding: 0 3px 0 7px !important; font-size: 15px !important; }
+#root .wa-app .wa-reaction-pill .wa-reaction-count-btn { padding: 0 8px 0 2px !important; font-size: 12px !important; font-weight: 600 !important; }
+#root .wa-app .r-message-line:has(.wa-reactions-row) + .wa-meta { margin-top: 16px !important; }
 
 /* Message bar */
 #root .wa-app .wa-conversation-composer-area { background: var(--r-surface) !important; border: 0 !important; box-shadow: none !important; }
@@ -870,7 +920,7 @@ html[data-int-messager-appearance="dark"] #root .tone-7 { background: #303b47 !i
 }
 
 /* Photos, videos and sound in messages */
-#root .wa-app .wa-bubble:has(.wa7-media-card) { padding: 4px !important; overflow: hidden !important; }
+#root .wa-app .wa-bubble:has(.wa7-media-card) { padding: 4px !important; }
 #root .wa7-media-card { width: min(320px, 66vw) !important; max-width: 100% !important; border: 0 !important; border-radius: 14px !important; background: transparent !important; }
 #root .wa7-media-card :is(img, video) { border-radius: 14px !important; }
 #root .wa7-media-link { background: transparent !important; }
