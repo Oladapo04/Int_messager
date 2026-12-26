@@ -3369,6 +3369,7 @@ function MessageBubble({
   onDeleteForMe,
   onDeleteForEveryone,
   onScrollToReply,
+  onOpenStatus,
   onOpenDesktopMenu,
   onStartLongPressReaction,
   onCancelLongPressReaction,
@@ -3422,7 +3423,7 @@ function MessageBubble({
       ) : null}
 
       {message.statusReply?.statusId && !message.isDeleted ? (
-        <StatusQuote quote={message.statusReply} currentProfileId={currentProfileId} />
+        <StatusQuote quote={message.statusReply} currentProfileId={currentProfileId} onOpen={onOpenStatus} />
       ) : null}
 
       {message.type === "audio" && !message.isDeleted ? (
@@ -3607,6 +3608,7 @@ export default function App() {
   const [typingName, setTypingName] = useState("");
   const [recordingName, setRecordingName] = useState("");
   const [replyTo, setReplyTo] = useState(null);
+  const [openStatusId, setOpenStatusId] = useState("");
   const [forwardPickerMessage, setForwardPickerMessage] = useState(null);
   const [activeAudioId, setActiveAudioId] = useState(null);
   const [pendingUploads, setPendingUploads] = useState([]);
@@ -7824,6 +7826,9 @@ export default function App() {
       {showSidebar && !showAdminDashboard ? <div className="wa-mobile-overlay" onClick={() => setShowSidebar(false)} /> : null}
 
       <div data-theme={chatPrefs.theme || "light-grey"} data-appearance={resolvedAppearance} className={`wa-app ${activeRoom ? "has-active-chat" : "no-active-chat"} bubble-${chatPrefs.bubbleShape} font-${chatPrefs.fontSize}`} style={{ "--app-color": activeAppTheme.app, "--accent-color": activeAppTheme.accent, "--chat-wallpaper": activeAppTheme.chat, "--chat-color": activeAppTheme.outgoing, "--theme-sidebar": activeAppTheme.sidebar, "--theme-surface": activeAppTheme.surface, "--theme-surface-2": activeAppTheme.surface2, "--theme-incoming": activeAppTheme.incoming, "--theme-outgoing": activeAppTheme.outgoing, "--theme-text": activeAppTheme.text, "--theme-muted": activeAppTheme.muted, "--theme-border": activeAppTheme.border, "--desktop-sidebar-width": `${desktopSidebarWidth}px` }}>
+        {openStatusId ? (
+          <StatusUpdates currentProfile={profile} openStatusId={openStatusId} onViewerClose={() => setOpenStatusId("")} />
+        ) : null}
         <aside className={`wa-sidebar ${showSidebar ? "open" : ""}`}>
           <NavigationRail
             sidebarMode={sidebarMode}
@@ -8775,6 +8780,7 @@ export default function App() {
                   onDeleteForMe={deleteMessageForMe}
                   onDeleteForEveryone={deleteMessageForEveryone}
                   onScrollToReply={scrollToMessage}
+                  onOpenStatus={setOpenStatusId}
                   onOpenDesktopMenu={openDesktopMessageMenu}
                   onStartLongPressReaction={startLongPressReaction}
                   onCancelLongPressReaction={cancelLongPressReaction}
